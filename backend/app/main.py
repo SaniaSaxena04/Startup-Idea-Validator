@@ -1,10 +1,7 @@
 import os
-from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.routes.idea import router as idea_router
-
-load_dotenv()
 
 app = FastAPI(
     title="Team Draco – AI-Powered Startup Validation API",
@@ -33,13 +30,3 @@ async def health_check():
         "service": "Team Draco – AI-Powered Startup Validation System",
         "version": "1.0.0",
     }
-
-#This is where your FastAPI application starts.
-
-#It:
-#- Creates the FastAPI app.
-#- Configures CORS.
-#- Includes your routers.
-#- Provides the API application that Uvicorn runs.
-
-#you run it using uvicorn app.main:app --reload

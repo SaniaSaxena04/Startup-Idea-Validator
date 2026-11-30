@@ -1,16 +1,12 @@
-#llm_service.py	
 # Calls Gemini to extract/structure the startup idea
 import json
 import os
-from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 from google.genai.errors import APIError
 from pydantic import ValidationError
 
 from app.schemas.idea_schema import IdeaExtractRequest, IdeaExtractResponse
-
-load_dotenv()
 
 
 class LLMServiceError(Exception):
@@ -25,7 +21,7 @@ class LLMServiceError(Exception):
 class GeminiIdeaExtractor:
     def __init__(self) -> None:
         self.api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        # Configurable via GEMINI_MODEL in .env; defaults to gemini-2.5-flash
+        # Configurable via GEMINI_MODEL in environment; defaults to gemini-2.5-flash
         self.model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
 
     def _get_client(self) -> genai.Client:

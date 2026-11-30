@@ -1,10 +1,9 @@
-#query_generator.py	
+# query_generator.py
 # Uses Gemini to generate targeted research search queries dynamically
 
 import json
 import os
 
-from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 from google.genai.errors import APIError
@@ -12,9 +11,6 @@ from pydantic import BaseModel, ValidationError
 
 from app.schemas.idea_schema import IdeaExtractResponse
 from app.services.research_prompt import RESEARCH_QUERY_PROMPT
-
-
-load_dotenv()
 
 
 class SearchQueries(BaseModel):
