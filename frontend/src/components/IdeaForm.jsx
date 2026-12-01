@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import { Send, Loader2, Sparkles, AlertTriangle } from 'lucide-react';
 
 export default function IdeaForm({ onSubmitIdea, isLoading }) {
@@ -7,6 +7,7 @@ export default function IdeaForm({ onSubmitIdea, isLoading }) {
     description: '',
     target_audience: '',
     industry: '',
+    geographic_scope: 'Global',
   });
 
   const [errors, setErrors] = useState({});
@@ -46,6 +47,7 @@ export default function IdeaForm({ onSubmitIdea, isLoading }) {
       description: formData.description.trim(),
       target_audience: formData.target_audience.trim() || null,
       industry: formData.industry.trim() || null,
+      geographic_scope: formData.geographic_scope.trim() || 'Global',
     };
 
     onSubmitIdea(payload);
@@ -58,6 +60,7 @@ export default function IdeaForm({ onSubmitIdea, isLoading }) {
         'An AI-powered platform connecting local farmers directly with urban consumers and restaurants, eliminating middlemen while predicting crop demand and charging a small commission per order.',
       target_audience: 'Small-scale farmers and urban consumers',
       industry: 'Agriculture',
+      geographic_scope: 'India',
     });
     setErrors({});
   };
@@ -68,7 +71,7 @@ export default function IdeaForm({ onSubmitIdea, isLoading }) {
         <div>
           <h3 className="text-xl font-bold text-slate-900">Submit Your Startup Idea</h3>
           <p className="mt-1 text-sm text-slate-500">
-            Provide your venture details below for structured AI extraction.
+            Provide your venture details below for structured extraction, market sizing, and competitor analysis.
           </p>
         </div>
         <button
@@ -83,7 +86,6 @@ export default function IdeaForm({ onSubmitIdea, isLoading }) {
       </div>
 
       <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
-        {/* Startup Idea Title */}
         <div>
           <label htmlFor="title" className="block text-sm font-semibold text-slate-800">
             Startup Idea Title <span className="text-rose-500">*</span>
@@ -109,7 +111,6 @@ export default function IdeaForm({ onSubmitIdea, isLoading }) {
           )}
         </div>
 
-        {/* Startup Idea Description */}
         <div>
           <div className="flex items-center justify-between">
             <label htmlFor="description" className="block text-sm font-semibold text-slate-800">
@@ -138,7 +139,6 @@ export default function IdeaForm({ onSubmitIdea, isLoading }) {
           )}
         </div>
 
-        {/* Optional Fields Row */}
         <div className="grid gap-5 sm:grid-cols-2">
           <div>
             <label htmlFor="target_audience" className="block text-sm font-semibold text-slate-800">
@@ -173,7 +173,22 @@ export default function IdeaForm({ onSubmitIdea, isLoading }) {
           </div>
         </div>
 
-        {/* Submit Button */}
+        <div>
+          <label htmlFor="geographic_scope" className="block text-sm font-semibold text-slate-800">
+            Geographic Scope <span className="text-xs font-normal text-slate-400">(Optional)</span>
+          </label>
+          <input
+            id="geographic_scope"
+            name="geographic_scope"
+            type="text"
+            value={formData.geographic_scope}
+            onChange={handleChange}
+            disabled={isLoading}
+            placeholder="e.g., Global, India, North America"
+            className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3 text-sm text-slate-900 placeholder-slate-400 transition focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+          />
+        </div>
+
         <button
           type="submit"
           disabled={isLoading}
@@ -182,7 +197,7 @@ export default function IdeaForm({ onSubmitIdea, isLoading }) {
           {isLoading ? (
             <>
               <Loader2 className="h-5 w-5 animate-spin" />
-              Analyzing Idea with Gemini AI...
+              Running Multi-Agent Startup Validation...
             </>
           ) : (
             <>

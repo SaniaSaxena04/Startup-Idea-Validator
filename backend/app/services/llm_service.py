@@ -1,16 +1,30 @@
-#llm_service.py	
+﻿#llm_service.py
 # Calls Gemini to extract/structure the startup idea
 import json
 import os
+from typing import List
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 from google.genai.errors import APIError
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from app.schemas.idea_schema import IdeaExtractRequest, IdeaExtractResponse
 
 load_dotenv()
+
+
+class _GeminiIdeaSchema(BaseModel):
+    startup_name: str = Field(..., description="Extracted or refined startup name")
+    problem: str = Field(..., description="Core real-world problem identified")
+    solution: str = Field(..., description="Proposed product or service solution")
+    target_audience: str = Field(..., description="Target customer segment")
+    industry: str = Field(..., description="Primary industry or sector")
+    business_model: str = Field(..., description="Revenue generation mechanism")
+    keywords: List[str] = Field(
+        ...,
+        description="3 to 7 relevant domain and technology keywords",
+    )
 
 
 class LLMServiceError(Exception):
@@ -25,7 +39,6 @@ class LLMServiceError(Exception):
 class GeminiIdeaExtractor:
     def __init__(self) -> None:
         self.api_key = os.getenv("GEMINI_API_KEY", "").strip()
-        # Configurable via GEMINI_MODEL in .env; defaults to gemini-2.5-flash
         self.model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
 
     def _get_client(self) -> genai.Client:
@@ -47,7 +60,7 @@ Your task is to analyze the user's startup submission and extract structured, fa
 CRITICAL RULES:
 1. Do NOT invent, assume, or fabricate details that are not stated or clearly implied in the input.
 2. If specific information (such as business model, target audience, or industry) is missing and cannot be directly inferred from the text, output the exact string: "Not specified".
-3. Keep each extracted field concise, clear, and professional (1–3 sentences max per field).
+3. Keep each extracted field concise, clear, and professional (1-3 sentences max per field).
 4. Extract 3 to 7 relevant keywords based solely on the submission.
 
 STARTUP SUBMISSION:
@@ -67,7 +80,7 @@ STARTUP SUBMISSION:
                 contents=prompt,
                 config=types.GenerateContentConfig(
                     response_mime_type="application/json",
-                    response_schema=IdeaExtractResponse,
+                    response_schema=_GeminiIdeaSchema,
                     temperature=0.2,
                 ),
             )
@@ -101,8 +114,17 @@ STARTUP SUBMISSION:
 
         try:
             raw_data = json.loads(response.text)
-            validated = IdeaExtractResponse.model_validate(raw_data)
-            return validated
+            parsed = _GeminiIdeaSchema.model_validate(raw_data)
+            return IdeaExtractResponse(
+                startup_name=parsed.startup_name,
+                problem=parsed.problem,
+                solution=parsed.solution,
+                target_audience=parsed.target_audience,
+                industry=parsed.industry,
+                business_model=parsed.business_model,
+                keywords=parsed.keywords,
+                geographic_scope=payload.geographic_scope or "Global",
+            )
         except (json.JSONDecodeError, ValidationError) as exc:
             raise LLMServiceError(
                 message=f"Failed to parse structured JSON from LLM response: {str(exc)}",
