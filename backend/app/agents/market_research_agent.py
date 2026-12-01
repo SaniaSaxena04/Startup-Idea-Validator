@@ -1,9 +1,8 @@
-#market_research.py	
+# market_research.py
 # Runs the market research workflow, including Tavily searches and organizing results
 import os
 from datetime import datetime, timezone
 
-from dotenv import load_dotenv
 from tavily import TavilyClient
 
 from app.schemas.idea_schema import IdeaExtractResponse
@@ -11,9 +10,6 @@ from app.services.query_generator import (
     gemini_query_generator,
     generate_fallback_queries,
 )
-
-
-load_dotenv()
 
 
 def create_tavily_client():
@@ -182,21 +178,3 @@ def run_market_research(idea: IdeaExtractResponse):
     }
 
     return output
-
-#Gemini extraction → Extract the startup idea into structured fields.
-
-
-#Gemini query generation → Generate five dynamic queries for:
-#- Competitors
-#- Similar products
-#- Market trends
-#- Customer demand
-#- Market gaps
-
-
-
-#Tavily search → Search the web using those queries.
-
-
-
-#Response → Return search results with titles, URLs, content and scores

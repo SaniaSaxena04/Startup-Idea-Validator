@@ -11,8 +11,6 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.schemas.idea_schema import IdeaExtractRequest, IdeaExtractResponse
 
-load_dotenv()
-
 
 class _GeminiIdeaSchema(BaseModel):
     startup_name: str = Field(..., description="Extracted or refined startup name")
@@ -39,6 +37,7 @@ class LLMServiceError(Exception):
 class GeminiIdeaExtractor:
     def __init__(self) -> None:
         self.api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        # Configurable via GEMINI_MODEL in environment; defaults to gemini-2.5-flash
         self.model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
 
     def _get_client(self) -> genai.Client:
