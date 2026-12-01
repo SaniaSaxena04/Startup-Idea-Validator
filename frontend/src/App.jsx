@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import Navbar from './components/Navbar';
 import HeroSection from './components/HeroSection';
 import FlashcardSection from './components/FlashcardSection';
 import IdeaForm from './components/IdeaForm';
 import AnalysisResults from './components/AnalysisResults';
+import MarketOpportunityResults from './components/MarketOpportunityResults';
+import CompetitorResults from './components/CompetitorResults';
 import { extractStartupIdea } from './services/api';
 
 export default function App() {
@@ -34,13 +36,17 @@ export default function App() {
         ...ideaData,
         market_research: data?.market_research || null,
         research_error: data?.research_error || null,
+        market_opportunity: data?.market_opportunity || null,
+        market_opportunity_error: data?.market_opportunity_error || null,
+        competitor_analysis: data?.competitor_analysis || null,
+        competitor_error: data?.competitor_error || null,
       };
 
       setAnalysisResult(normalizedRecord);
       setResearchError(data?.research_error || null);
       setIsLoading(false);
       setSuccessMessage(
-        `Successfully extracted structured insights for "${ideaData.startup_name}".`
+        `Successfully analyzed "${ideaData.startup_name}" across extraction, market opportunity, competitors, and research.`
       );
       setActiveTab('my-ideas');
 
@@ -70,10 +76,8 @@ export default function App() {
       <main>
         <HeroSection onAnalyzeClick={scrollToSubmission} />
 
-        {/* Interactive 3D Flashcards */}
         <FlashcardSection />
 
-        {/* Submission Form & AI Analysis Results Workspace */}
         <section
           id="submission-section"
           className="border-t border-slate-200/70 bg-gradient-to-b from-white to-slate-100/70 py-16 sm:py-20"
@@ -87,8 +91,8 @@ export default function App() {
                 Validate & Structure Your Venture
               </h2>
               <p className="mt-3 text-base text-slate-600">
-                Enter your idea on the left and review the AI-extracted startup blueprint and live
-                market research on the right.
+                Enter your idea on the left and review structured extraction, market opportunity,
+                competitor insights, and live research on the right.
               </p>
             </div>
 
@@ -97,7 +101,7 @@ export default function App() {
                 <IdeaForm onSubmitIdea={handleAnalyzeIdea} isLoading={isLoading} />
               </div>
 
-              <div className="lg:col-span-7">
+              <div className="space-y-6 lg:col-span-7">
                 <AnalysisResults
                   result={analysisResult}
                   isLoading={isLoading}
@@ -106,10 +110,19 @@ export default function App() {
                   researchError={researchError}
                   successMessage={successMessage}
                 />
+
+                <MarketOpportunityResults
+                  opportunityData={analysisResult?.market_opportunity}
+                  opportunityError={analysisResult?.market_opportunity_error}
+                />
+
+                <CompetitorResults
+                  competitorData={analysisResult?.competitor_analysis}
+                  competitorError={analysisResult?.competitor_error}
+                />
               </div>
             </div>
 
-            {/* Session History Bar (when multiple ideas have been analyzed) */}
             {savedIdeas.length > 1 && (
               <div className="mt-12 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                 <h3 className="text-sm font-bold uppercase tracking-wider text-slate-500">
@@ -145,9 +158,9 @@ export default function App() {
 
       <footer className="border-t border-slate-200 bg-white py-8 text-center text-xs text-slate-500">
         <p className="font-semibold text-slate-700">
-          Team Draco – AI-Powered Startup Validation System
+          Team Draco - AI-Powered Startup Validation System
         </p>
-        <p className="mt-1">Milestone 1 • Idea Submission, LLM Extraction & Live Market Research</p>
+        <p className="mt-1">Milestone 2 - Multi-Agent Extraction, Opportunity, Competitors & Research</p>
       </footer>
     </div>
   );

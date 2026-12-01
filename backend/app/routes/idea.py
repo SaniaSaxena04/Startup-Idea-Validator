@@ -1,89 +1,93 @@
-#idea.py
-#Defines API endpoints.
-#Receives requests from the frontend.
-#Calls the necessary backend functions.
-#Returns the response to the frontend.
+﻿from fastapi import APIRouter, HTTPException
 
-from fastapi import APIRouter, HTTPException
-
+from app.agents.competitor_agent import analyze_competitors
+from app.agents.market_opportunity_agent import run_market_opportunity_analysis
+from app.agents.market_research_agent import run_market_research
 from app.schemas.idea_schema import (
-    IdeaExtractRequest,
     CombinedIdeaExtractResponse,
+    IdeaExtractRequest,
 )
-
 from app.services.llm_service import (
     LLMServiceError,
     gemini_extractor,
 )
 
-from app.agents.market_research_agent import (
-    run_market_research,
-)
-
-
 router = APIRouter(
     prefix="/api/ideas",
-    tags=["Idea Extraction"]
+    tags=["Idea Extraction"],
 )
 
 
 @router.post(
     "/extract",
     response_model=CombinedIdeaExtractResponse,
-    summary="Extract startup idea and perform AI market research",
+    summary="Extract startup idea and run sequential market opportunity, competitor, and market research agents",
 )
-def extract_startup_idea(
-    payload: IdeaExtractRequest
-):
-
+def extract_startup_idea(payload: IdeaExtractRequest):
     # =============================================
     # STEP 1: Extract startup idea using Gemini
     # =============================================
-
     try:
-
         extracted_idea = gemini_extractor.extract_idea(payload)
-
     except LLMServiceError as exc:
-
         raise HTTPException(
             status_code=exc.status_code,
-            detail=exc.message
+            detail=exc.message,
         ) from exc
 
+    if payload.geographic_scope and extracted_idea.geographic_scope == "Global":
+        extracted_idea.geographic_scope = payload.geographic_scope
+
+    scope = payload.geographic_scope or extracted_idea.geographic_scope or "Global"
 
     # =============================================
-    # STEP 2: Perform market research using Gemini
-    # and Tavily
+    # STEP 2: Karen's Market Opportunity & Segmentation Agent
     # =============================================
-
-    market_research = None
-
-    research_error = None
-
+    market_opportunity = None
+    market_opportunity_error = None
     try:
-
-        market_research = run_market_research(
-            extracted_idea
+        market_opportunity = run_market_opportunity_analysis(
+            idea=extracted_idea,
+            geographic_scope=scope,
         )
-
     except Exception as exc:
+        market_opportunity_error = str(exc)
 
-        # Idea extraction has already succeeded.
-        # Research failure should not discard it.
+    # =============================================
+    # STEP 3: Monika's Competitor Discovery Agent
+    # =============================================
+    competitor_analysis = None
+    competitor_error = None
+    try:
+        competitor_analysis = analyze_competitors(
+            idea_name=extracted_idea.startup_name,
+            description=extracted_idea.problem or payload.description,
+            target_audience=extracted_idea.target_audience,
+            industry=extracted_idea.industry,
+            location=scope,
+            solution=extracted_idea.solution,
+            business_model=extracted_idea.business_model,
+            keywords=extracted_idea.keywords,
+        )
+    except Exception as exc:
+        competitor_error = str(exc)
 
+    # =============================================
+    # STEP 4: Milestone 1 Market Research (Tavily + Gemini)
+    # =============================================
+    market_research = None
+    research_error = None
+    try:
+        market_research = run_market_research(extracted_idea)
+    except Exception as exc:
         research_error = str(exc)
 
-
-    # =============================================
-    # STEP 3: Return both results
-    # =============================================
-
     return CombinedIdeaExtractResponse(
-
         idea=extracted_idea,
-
         market_research=market_research,
-
-        research_error=research_error
+        research_error=research_error,
+        market_opportunity=market_opportunity,
+        market_opportunity_error=market_opportunity_error,
+        competitor_analysis=competitor_analysis,
+        competitor_error=competitor_error,
     )
