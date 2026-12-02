@@ -60,15 +60,15 @@ def extract_startup_idea(payload: IdeaExtractRequest):
     competitor_error = None
     try:
         competitor_analysis = analyze_competitors(
-            idea_name=extracted_idea.startup_name,
-            description=extracted_idea.problem or payload.description,
-            target_audience=extracted_idea.target_audience,
-            industry=extracted_idea.industry,
-            location=scope,
-            solution=extracted_idea.solution,
-            business_model=extracted_idea.business_model,
-            keywords=extracted_idea.keywords,
+            extracted_idea=extracted_idea,
+            market_context=market_opportunity,
         )
+        if competitor_analysis.get("status") in ("error", "partial", "no_results"):
+            competitor_error = (
+                "Competitor analysis is incomplete; review its errors and limitations."
+                if competitor_analysis["status"] != "no_results"
+                else "No supported competitors were found in the available search evidence."
+            )
     except Exception as exc:
         competitor_error = str(exc)
 

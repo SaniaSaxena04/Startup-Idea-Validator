@@ -1,0 +1,112 @@
+{
+  "status": "success",
+  "startup_name": "HostelBites",
+  "analyzed_at": "2026-12-01T10:54:25.150374+00:00",
+  "location": "India",
+  "competitors": [
+    {
+      "name": "Demo Meals",
+      "category": "direct",
+      "category_basis": "ai_interpretation",
+      "website": null,
+      "summary": "A fictional student meal-plan service.",
+      "relevance": "Offers meal subscriptions to the same student audience.",
+      "key_features": [
+        "Scheduled weekday deliveries"
+      ],
+      "strengths": [
+        "Interpretation: Scheduled deliveries may support a predictable meal routine."
+      ],
+      "weaknesses": [
+        "Reported limitation: Coverage is limited to one campus."
+      ],
+      "source_urls": [
+        "https://demo-meals.example/plans"
+      ],
+      "evidence": {
+        "summary": [
+          {
+            "text": "A fictional student meal-plan service.",
+            "source_url": "https://demo-meals.example/plans",
+            "quote": "Demo Meals offers weekly meal plans for students."
+          }
+        ],
+        "key_features": [
+          {
+            "text": "Scheduled weekday deliveries",
+            "source_url": "https://demo-meals.example/plans",
+            "quote": "Customers can schedule weekday deliveries."
+          }
+        ],
+        "strengths": [
+          {
+            "text": "Scheduled deliveries may support a predictable meal routine.",
+            "source_url": "https://demo-meals.example/plans",
+            "quote": "Customers can schedule weekday deliveries."
+          }
+        ],
+        "weaknesses": [
+          {
+            "text": "Coverage is limited to one campus.",
+            "source_url": "https://demo-meals.example/plans",
+            "quote": "Service is limited to one campus."
+          }
+        ]
+      }
+    }
+  ],
+  "feature_comparison": [
+    {
+      "competitor": "Demo Meals",
+      "startup_proposed_solution": "A subscription meal delivery service for hostel students",
+      "competitor_features": [
+        "Scheduled weekday deliveries"
+      ],
+      "source_urls": [
+        "https://demo-meals.example/plans"
+      ],
+      "note": "Startup capabilities are proposed; competitor features are source-backed summaries."
+    }
+  ],
+  "gaps": [
+    "Hypothesis to validate: Investigate demand at campuses outside the reported service area."
+  ],
+  "differentiation_suggestions": [
+    "Hypothesis to validate: Interview students at other campuses before expanding meal delivery."
+  ],
+  "competitive_insights": {
+    "market_gaps": [
+      {
+        "text": "Investigate demand at campuses outside the reported service area.",
+        "basis": "hypothesis_to_validate",
+        "source_urls": [
+          "https://demo-meals.example/plans"
+        ]
+      }
+    ],
+    "differentiation_suggestions": [
+      {
+        "text": "Interview students at other campuses before expanding meal delivery.",
+        "basis": "hypothesis_to_validate",
+        "source_urls": [
+          "https://demo-meals.example/plans"
+        ]
+      }
+    ]
+  },
+  "sources": [
+    {
+      "title": "Demo Meals - fictional service",
+      "url": "https://demo-meals.example/plans"
+    }
+  ],
+  "search_queries": [
+    "FoodTech A subscription meal delivery service for hostel students competitors for Hostel students India",
+    "A subscription meal delivery service for hostel students alternatives features Budget-conscious hostel students India"
+  ],
+  "limitations": [
+    "Source-backed summaries are not independently verified facts. Strengths and competitor categories are AI interpretations; gaps and suggestions are hypotheses to validate. Missing evidence does not prove a competitor lacks a feature.",
+    "Fictional offline demonstration, not live research."
+  ],
+  "errors": []
+}

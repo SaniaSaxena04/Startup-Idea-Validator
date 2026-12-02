@@ -1,0 +1,87 @@
+{
+  "note": "Fictional offline test data. These companies, claims and URLs are not research findings.",
+  "idea": {
+    "startup_name": "HostelBites",
+    "problem": "Hostel students need affordable and reliable daily meals.",
+    "solution": "A subscription meal delivery service for hostel students",
+    "target_audience": "Hostel students",
+    "industry": "FoodTech",
+    "business_model": "Monthly meal subscriptions",
+    "keywords": ["student meals", "meal subscriptions"],
+    "geographic_scope": "Global"
+  },
+  "market_context": {
+    "market_opportunity": {
+      "industry": "FoodTech and Online Food Delivery",
+      "geographic_scope": "India",
+      "market_size": {
+        "value": null, "currency": "INR", "unit": "crore", "base_year": null,
+        "projected_value": null, "projected_year": null, "growth_rate_percent": null, "sources": []
+      },
+      "trends": [{
+        "trend": "Growth of subscription-based meal services",
+        "description": "Increasing interest in recurring meal plans.",
+        "relevance_to_startup": "HostelBites could offer monthly meal subscriptions.",
+        "sources": []
+      }]
+    },
+    "customer_segmentation": {
+      "segments": [{
+        "name": "Budget-conscious hostel students",
+        "description": "Students living in hostels who need affordable daily meals.",
+        "demographics": ["College students", "Young adults"],
+        "needs": ["Affordable meals", "Convenient delivery", "Reliable meal options"],
+        "pain_points": ["High food delivery costs", "Limited food options near hostels"],
+        "buying_behaviour": "Likely to compare prices and prefer affordable meal plans.",
+        "relevance": "Strong alignment with the startup's core offering."
+      }],
+      "primary_target_segments": ["Budget-conscious hostel students"],
+      "secondary_target_segments": ["Health-conscious hostel students", "Students with busy academic schedules"]
+    },
+    "sources": [{"title": "Example market research source", "url": "https://example.com", "published_date": null}],
+    "limitations": [], "errors": []
+  },
+  "search_results": [{
+    "title": "Demo Meals - fictional service",
+    "url": "https://demo-meals.example/plans",
+    "content": "Demo Meals offers weekly meal plans for students. Customers can schedule weekday deliveries. Service is limited to one campus.",
+    "score": 0.9
+  }],
+  "llm_output": {
+    "competitors": [{
+      "name": "Demo Meals",
+      "category": "direct",
+      "website": null,
+      "summary": {
+        "text": "A fictional student meal-plan service.",
+        "source_url": "https://demo-meals.example/plans",
+        "quote": "Demo Meals offers weekly meal plans for students."
+      },
+      "relevance": "Offers meal subscriptions to the same student audience.",
+      "key_features": [{
+        "text": "Scheduled weekday deliveries",
+        "source_url": "https://demo-meals.example/plans",
+        "quote": "Customers can schedule weekday deliveries."
+      }],
+      "strengths": [{
+        "text": "Scheduled deliveries may support a predictable meal routine.",
+        "source_url": "https://demo-meals.example/plans",
+        "quote": "Customers can schedule weekday deliveries."
+      }],
+      "weaknesses": [{
+        "text": "Coverage is limited to one campus.",
+        "source_url": "https://demo-meals.example/plans",
+        "quote": "Service is limited to one campus."
+      }]
+    }],
+    "market_gaps": [{
+      "text": "Investigate demand at campuses outside the reported service area.",
+      "source_urls": ["https://demo-meals.example/plans"]
+    }],
+    "differentiation_suggestions": [{
+      "text": "Interview students at other campuses before expanding meal delivery.",
+      "source_urls": ["https://demo-meals.example/plans"]
+    }],
+    "limitations": ["Fictional offline demonstration, not live research."]
+  }
+}
