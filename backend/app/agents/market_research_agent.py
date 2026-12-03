@@ -1,5 +1,8 @@
-# market_research.py
-# Runs the market research workflow, including Tavily searches and organizing results
+
+# market_research_agent.py
+# Coordinates Tavily market research and Gemini-powered
+# market opportunity and customer segmentation analysis.
+
 import os
 from datetime import datetime, timezone
 
@@ -9,6 +12,9 @@ from app.schemas.idea_schema import IdeaExtractResponse
 from app.services.query_generator import (
     gemini_query_generator,
     generate_fallback_queries,
+)
+from app.services.market_analysis_service import (
+    gemini_market_analyzer,
 )
 
 
@@ -26,13 +32,8 @@ def search_web(query, client):
 
     response = client.search(
         query=query,
-        search_depth=os.getenv(
-            "SEARCH_DEPTH",
-            "advanced"
-        ),
-        max_results=int(
-            os.getenv("MAX_RESULTS_PER_QUERY", "5")
-        ),
+        search_depth=os.getenv("SEARCH_DEPTH", "advanced"),
+        max_results=int(os.getenv("MAX_RESULTS_PER_QUERY", "5")),
         include_answer=False
     )
 
@@ -43,27 +44,32 @@ def search_web(query, client):
     for item in raw_results:
 
         cleaned_results.append({
-
             "title": item.get("title", ""),
-
             "url": item.get("url", ""),
-
             "content": item.get("content", ""),
-
             "score": item.get("score")
         })
 
     return cleaned_results
 
 
-def run_market_research(idea: IdeaExtractResponse):
+def run_market_research(
+    idea: IdeaExtractResponse,
+    geographic_scope: str = None
+):
+
+    # Determine the geographic scope.
+    scope = (
+        geographic_scope
+        or idea.geographic_scope
+        or "Global"
+    ).strip()
 
     # -------------------------------------------------
     # STEP 1: Generate search queries using Gemini
     # -------------------------------------------------
 
     query_generation_method = "Gemini"
-
     query_generation_error = None
 
     try:
@@ -72,11 +78,7 @@ def run_market_research(idea: IdeaExtractResponse):
 
     except Exception as error:
 
-        # If Gemini query generation fails,
-        # use fallback queries so research can continue.
-
         query_generation_method = "Fallback"
-
         query_generation_error = str(error)
 
         queries = generate_fallback_queries(idea)
@@ -94,7 +96,6 @@ def run_market_research(idea: IdeaExtractResponse):
     # -------------------------------------------------
 
     research = {}
-
     errors = []
 
     if query_generation_error:
@@ -103,7 +104,6 @@ def run_market_research(idea: IdeaExtractResponse):
             "category": "query_generation",
             "message": query_generation_error
         })
-
 
     for category, query in queries.items():
 
@@ -121,9 +121,7 @@ def run_market_research(idea: IdeaExtractResponse):
             research[category] = []
 
             errors.append({
-
                 "category": category,
-
                 "message": str(error)
             })
 
@@ -143,15 +141,13 @@ def run_market_research(idea: IdeaExtractResponse):
             if url and url not in sources_by_url:
 
                 sources_by_url[url] = {
-
                     "title": result.get("title", ""),
-
                     "url": url
                 }
 
 
     # -------------------------------------------------
-    # STEP 5: Prepare research response
+    # STEP 5: Prepare market research response
     # -------------------------------------------------
 
     output = {
@@ -172,9 +168,49 @@ def run_market_research(idea: IdeaExtractResponse):
 
         "note": (
             "Search results provide research evidence and "
-            "do not represent a verified market-size estimate "
+            "do not represent verified market-size estimates "
             "or a final startup-success score."
         )
     }
+
+
+    # -------------------------------------------------
+    # STEP 6: Analyse market opportunity using Gemini
+    # -------------------------------------------------
+
+    market_opportunity = None
+    market_analysis_error = None
+
+    try:
+
+        market_opportunity = (
+            gemini_market_analyzer.analyze_market_opportunity(
+                idea=idea,
+                market_research=output,
+                geographic_scope=scope
+            )
+        )
+
+        market_opportunity = market_opportunity.model_dump()
+
+    except Exception as error:
+
+        market_analysis_error = str(error)
+
+        errors.append({
+            "category": "market_analysis",
+            "message": market_analysis_error
+        })
+
+
+    # -------------------------------------------------
+    # STEP 7: Add market opportunity to final output
+    # -------------------------------------------------
+
+    output["geographic_scope"] = scope
+
+    output["market_opportunity"] = market_opportunity
+
+    output["market_analysis_error"] = market_analysis_error
 
     return output
