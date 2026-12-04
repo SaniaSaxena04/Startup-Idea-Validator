@@ -116,12 +116,29 @@ export default function MarketResearchResults({
     );
   }
 
+  const idea =
+    researchData?.idea && typeof researchData.idea === 'object'
+      ? researchData.idea
+      : researchData && typeof researchData === 'object'
+        ? researchData
+        : {};
   const researchByCategory = normalized?.research || {};
   const sources = Array.isArray(normalized?.sources) ? normalized.sources : [];
   const errors = Array.isArray(normalized?.errors) ? normalized.errors : [];
   const note = normalized?.note;
   const searchedAt = normalized?.searched_at;
   const queryGenMethod = normalized?.query_generation_method;
+
+  const competitorsList = Array.isArray(researchByCategory.competitors)
+    ? researchByCategory.competitors
+    : [];
+  const similarProductsList = Array.isArray(researchByCategory.similar_products)
+    ? researchByCategory.similar_products
+    : [];
+  const marketGapsList = Array.isArray(researchByCategory.market_gaps)
+    ? researchByCategory.market_gaps
+    : [];
+  const discoveredCompetitors = [...competitorsList, ...similarProductsList].slice(0, 4);
 
   const totalResultsCount = CATEGORY_CONFIG.reduce((sum, cat) => {
     const items = researchByCategory[cat.key];
@@ -146,7 +163,7 @@ export default function MarketResearchResults({
               Live Web Intelligence
             </span>
             <h4 className="text-lg font-bold text-slate-900">
-              Market Research & Competitor Insights
+              Market Research &amp; Competitor Insights
             </h4>
             {(queryGenMethod || searchedAt) && (
               <p className="mt-0.5 text-[11px] text-slate-400">
@@ -163,6 +180,78 @@ export default function MarketResearchResults({
           {totalResultsCount} {totalResultsCount === 1 ? 'Finding' : 'Findings'}
         </span>
       </div>
+
+      {/* Competitor Discovery & Differentiation */}
+      {(discoveredCompetitors.length > 0 || marketGapsList.length > 0 || idea?.solution) && (
+        <div className="rounded-xl border border-indigo-100 bg-indigo-50/40 p-4 space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Swords className="h-4 w-4 text-indigo-600" />
+              <h5 className="text-sm font-bold text-slate-900">
+                Competitor Discovery &amp; Differentiation
+              </h5>
+            </div>
+            <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-indigo-200">
+              {discoveredCompetitors.length} Key Players Identified
+            </span>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="rounded-lg border border-slate-200/80 bg-white p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Discovered Competitors &amp; Alternatives
+              </p>
+              {discoveredCompetitors.length > 0 ? (
+                <ul className="mt-2 space-y-1.5 text-xs text-slate-700">
+                  {discoveredCompetitors.map((comp, idx) => (
+                    <li
+                      key={`${comp.url || comp.title}-${idx}`}
+                      className="flex items-start gap-1.5"
+                    >
+                      <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-rose-500" />
+                      <span className="line-clamp-2 font-medium text-slate-800">
+                        {comp.title || `Competitor ${idx + 1}`}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-1.5 text-xs text-slate-500">
+                  No direct competitors listed in this run.
+                </p>
+              )}
+            </div>
+
+            <div className="rounded-lg border border-slate-200/80 bg-white p-3.5 space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-700">
+                Differentiation &amp; Market Edge
+              </p>
+              {idea?.solution && (
+                <p className="text-xs leading-relaxed text-slate-700">
+                  <span className="font-semibold text-slate-900">Solution Edge:</span>{' '}
+                  {idea.solution}
+                </p>
+              )}
+              {idea?.business_model && (
+                <p className="text-xs leading-relaxed text-slate-700">
+                  <span className="font-semibold text-slate-900">Business Model:</span>{' '}
+                  {idea.business_model}
+                </p>
+              )}
+              {marketGapsList.length > 0 && (
+                <p className="text-xs leading-relaxed text-slate-700">
+                  <span className="font-semibold text-slate-900">White-Space Gaps:</span>{' '}
+                  {marketGapsList
+                    .slice(0, 2)
+                    .map((g) => g.title)
+                    .filter(Boolean)
+                    .join(' • ')}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Top-Level Research Error Banner */}
       {effectiveError && (
