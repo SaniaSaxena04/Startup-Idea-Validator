@@ -123,6 +123,99 @@ function normalizeOpportunityData(opportunityData) {
   return buildDerivedOpportunityData(opportunityData);
 }
 
+function formatNestedValue(val) {
+  if (val === null || val === undefined || val === '') return null;
+  if (typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
+    return String(val);
+  }
+  if (Array.isArray(val)) {
+    return val
+      .map((item) => formatNestedValue(item))
+      .filter(Boolean)
+      .join(', ');
+  }
+  if (typeof val === 'object') {
+    return Object.entries(val)
+      .filter(([k, v]) => k !== 'source_urls' && v !== null && v !== undefined && v !== '')
+      .map(([k, v]) => `${k.replace(/_/g, ' ')}: ${formatNestedValue(v)}`)
+      .join(' • ');
+  }
+  return String(val);
+}
+
+function renderOpportunityFieldValue(value) {
+  if (value === null || value === undefined || value === '') return null;
+
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return <p className="mt-1.5 text-sm leading-relaxed text-slate-800">{String(value)}</p>;
+  }
+
+  if (Array.isArray(value)) {
+    if (value.length === 0) {
+      return <p className="mt-1.5 text-xs text-slate-500">None listed</p>;
+    }
+
+    return (
+      <div className="mt-2 space-y-2">
+        {value.map((item, i) => {
+          if (typeof item === 'string' || typeof item === 'number') {
+            return (
+              <span
+                key={i}
+                className="mr-1.5 inline-block rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-slate-700 ring-1 ring-slate-200"
+              >
+                {String(item)}
+              </span>
+            );
+          }
+
+          if (item && typeof item === 'object') {
+            const heading = item.trend || item.title || item.name || `Item ${i + 1}`;
+            const desc = item.description || item.summary || '';
+            const evidence = item.evidence || item.source_excerpt || '';
+            const notes = item.notes || '';
+
+            return (
+              <div
+                key={i}
+                className="rounded-lg border border-slate-200/80 bg-white p-2.5 text-xs space-y-1"
+              >
+                <p className="font-semibold text-slate-900">{heading}</p>
+                {desc && <p className="leading-relaxed text-slate-700">{desc}</p>}
+                {evidence && (
+                  <p className="leading-relaxed text-slate-500">
+                    <span className="font-medium text-slate-600">Evidence:</span> {evidence}
+                  </p>
+                )}
+                {notes && <p className="leading-relaxed text-slate-500">{notes}</p>}
+              </div>
+            );
+          }
+
+          return null;
+        })}
+      </div>
+    );
+  }
+
+  const entries = Object.entries(value).filter(
+    ([k, v]) => k !== 'source_urls' && v !== null && v !== undefined && String(v).trim() !== ''
+  );
+
+  return (
+    <dl className="mt-2 space-y-1.5 text-xs">
+      {entries.map(([subKey, subVal]) => (
+        <div key={subKey} className="break-words">
+          <dt className="inline font-semibold capitalize text-slate-600">
+            {subKey.replace(/_/g, ' ')}:{' '}
+          </dt>
+          <dd className="inline text-slate-800">{formatNestedValue(subVal)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export default function MarketOpportunityResults({
   opportunityData,
   opportunityError,
@@ -164,7 +257,7 @@ export default function MarketOpportunityResults({
   );
 
   return (
-    <div className="space-y-5 rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm">
+    <div className="overflow-hidden space-y-5 rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
@@ -196,27 +289,12 @@ export default function MarketOpportunityResults({
           {oppEntries.map(([key, value]) => (
             <div
               key={key}
-              className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4"
+              className="min-w-0 rounded-xl border border-slate-200/80 bg-slate-50/60 p-4"
             >
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 {key.replace(/_/g, ' ')}
               </p>
-              {Array.isArray(value) ? (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {value.map((item, i) => (
-                    <span
-                      key={i}
-                      className="rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-slate-700 ring-1 ring-slate-200"
-                    >
-                      {typeof item === 'object' ? JSON.stringify(item) : String(item)}
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <p className="mt-1.5 text-sm leading-relaxed text-slate-800">
-                  {typeof value === 'object' ? JSON.stringify(value) : String(value)}
-                </p>
-              )}
+              {renderOpportunityFieldValue(value)}
             </div>
           ))}
         </div>
@@ -233,7 +311,7 @@ export default function MarketOpportunityResults({
             {segments.map((seg, idx) => (
               <div
                 key={idx}
-                className="rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs"
+                className="min-w-0 rounded-xl border border-slate-200/80 bg-white p-4 shadow-2xs"
               >
                 <div className="flex items-center justify-between gap-2">
                   <h5 className="text-sm font-bold text-slate-900">
