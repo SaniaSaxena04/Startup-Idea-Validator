@@ -9,6 +9,7 @@ class MarketEstimate(BaseModel):
     geography: Optional[str] = None
     source_title: Optional[str] = None
     source_url: Optional[str] = None
+    source_excerpt: Optional[str] = None
     notes: Optional[str] = None
 
 

@@ -5,7 +5,9 @@
 
 import json
 import os
+import re
 import time
+from decimal import Decimal, InvalidOperation
 
 from google import genai
 from google.genai import types
@@ -20,8 +22,9 @@ from app.schemas.market_opportunity_schema import (
 
 class GeminiMarketAnalyzer:
 
-    # Categories relevant to Karen's assigned task.
-    # Competitor discovery is handled separately by Monika.
+    # Categories relevant to the market opportunity and
+    # customer segmentation task.
+    # Competitor discovery is handled separately.
 
     RELEVANT_CATEGORIES = [
         "market_size",
@@ -73,16 +76,13 @@ class GeminiMarketAnalyzer:
                     continue
 
                 relevant_results.append({
-
                     "title": item.get("title", ""),
-
                     "url": url,
 
                     # Limit content to control prompt size.
                     "content": item.get("content", "")[:1500],
 
                     "score": item.get("score")
-
                 })
 
                 source_urls.add(url)
@@ -94,7 +94,6 @@ class GeminiMarketAnalyzer:
             "sources": sorted(source_urls)
         }
 
-    
     def _build_prompt(
         self,
         idea: IdeaExtractResponse,
@@ -144,6 +143,12 @@ Follow these rules:
   explanatory articles as evidence of actual market size.
 - Every estimate must have a source, value, year,
   geography and a clear market definition in notes.
+- Every estimate must include a source_excerpt containing
+  an exact, continuous quotation copied from the supplied
+  Tavily source content that directly supports the value.
+- Do not paraphrase or invent source excerpts.
+- If no exact supporting excerpt is available, return null
+  for the estimate instead of guessing.
 - For growth rates, identify the CAGR or growth period
   and the year to which the projection applies.
 - If the evidence does not support an estimate, return
@@ -208,7 +213,73 @@ STRICT RULES:
 - Return only the required structured JSON.
 """.strip()
 
+    def _contains_estimate_value(self, estimate_value, source_content):
+        """
+        Check whether the numerical value in a market estimate
+        appears in the retrieved Tavily source content.
+        """
+
+        number_pattern = r"(?<!\w)\d[\d,]*(?:\.\d+)?"
+
+        estimate_numbers = re.findall(
+            number_pattern,
+            str(estimate_value)
+        )
+
+        source_numbers = re.findall(
+            number_pattern,
+            str(source_content)
+        )
+
+        if not estimate_numbers:
+            return False
+
+        def normalize_number(number):
+            try:
+                return Decimal(
+                    number.replace(",", "")
+                ).normalize()
+            except InvalidOperation:
+                return None
+
+        normalized_source_numbers = {
+            normalize_number(number)
+            for number in source_numbers
+        }
+
+        normalized_source_numbers.discard(None)
+
+        for number in estimate_numbers:
+
+            normalized = normalize_number(number)
+
+            if (
+                normalized is None
+                or normalized not in normalized_source_numbers
+            ):
+                return False
+
+        return True
     
+    def _contains_source_excerpt(self, source_excerpt, source_content):
+        """
+        Check whether the quoted evidence appears exactly
+        in the retrieved Tavily source content.
+        """
+
+        if not source_excerpt or not source_content:
+            return False
+
+        normalized_excerpt = " ".join(
+            source_excerpt.split()
+        ).casefold()
+
+        normalized_content = " ".join(
+            source_content.split()
+        ).casefold()
+
+        return normalized_excerpt in normalized_content
+
     def _validate_market_estimates(self, result, research_context):
         """
         Conservatively validate market estimates against
@@ -218,19 +289,24 @@ STRICT RULES:
         research = research_context["research"]
 
         # Build a lookup of actual Tavily results by URL.
+        # Preserve all categories when a URL appears more than once.
         source_lookup = {}
 
         for category, items in research.items():
+
             for item in items:
+
                 url = item.get("url", "").strip()
 
                 if url:
+
                     if url not in source_lookup:
                         source_lookup[url] = {
-        **item,
-        "categories": set()
-    }
-                        source_lookup[url]["categories"].add(category)
+                            **item,
+                            "categories": set()
+                        }
+
+                    source_lookup[url]["categories"].add(category)
 
         # These titles usually explain market-sizing concepts
         # rather than report actual market measurements.
@@ -264,12 +340,17 @@ STRICT RULES:
 
             # A valid source must exist in the supplied research.
             if source is None:
+
                 estimate.value = None
+                estimate.year = None
+                estimate.geography = None
                 estimate.source_title = None
                 estimate.source_url = None
+
                 estimate.notes = (
                     "Estimate rejected: no matching Tavily source."
                 )
+
                 continue
 
             title = source.get("title", "").strip()
@@ -280,21 +361,29 @@ STRICT RULES:
             # research. Growth estimates must come from growth
             # research or market-size research.
             if estimate is result.market_size.growth_rate:
+
                 allowed_categories = {
                     "market_growth",
                     "market_size"
                 }
+
             else:
+
                 allowed_categories = {"market_size"}
 
             if not categories.intersection(allowed_categories):
+
                 estimate.value = None
+                estimate.year = None
+                estimate.geography = None
                 estimate.source_title = None
                 estimate.source_url = None
+
                 estimate.notes = (
                     "Estimate rejected: source is from an "
                     "inappropriate research category."
                 )
+
                 continue
 
             # Reject educational or explanatory sources.
@@ -304,14 +393,19 @@ STRICT RULES:
                 phrase in title_lower
                 for phrase in unreliable_title_phrases
             ):
+
                 estimate.value = None
+                estimate.year = None
+                estimate.geography = None
                 estimate.source_title = None
                 estimate.source_url = None
+
                 estimate.notes = (
                     "Estimate rejected: source explains market "
                     "sizing concepts rather than providing "
                     "market measurement evidence."
                 )
+
                 continue
 
             # Require actual supporting content and complete
@@ -333,15 +427,46 @@ STRICT RULES:
             if not content:
                 missing_fields.append("supporting source content")
 
+            if not estimate.source_excerpt:
+                missing_fields.append("supporting source excerpt")
+
+            elif content:
+                if not self._contains_source_excerpt(
+                    estimate.source_excerpt,
+                    content
+                ):
+                    missing_fields.append(
+                        "source excerpt not found in retrieved content"
+                    )
+
+            # Verify that the estimate's numerical value
+            # actually appears in the retrieved source content.
+            if estimate.value and content:
+
+                if not self._contains_estimate_value(
+                    estimate.value,
+                    content
+                ):
+
+                    missing_fields.append(
+                        "numerical value not found in source content"
+                    )
+
             if missing_fields:
+
                 estimate.value = None
+                estimate.year = None
+                estimate.geography = None
                 estimate.source_title = None
                 estimate.source_url = None
+                estimate.source_excerpt = None
+
                 estimate.notes = (
-                    "Estimate rejected: missing "
+                    "Estimate rejected: missing or unverified "
                     + ", ".join(missing_fields)
                     + "."
                 )
+
                 continue
 
             # Always use the real title returned by Tavily,
@@ -349,7 +474,6 @@ STRICT RULES:
             estimate.source_title = title
 
         return result
-
 
     def _generate_with_retry(self, client, prompt):
         """
@@ -360,6 +484,7 @@ STRICT RULES:
         for attempt in range(3):
 
             try:
+
                 return client.models.generate_content(
                     model=self.model_name,
                     contents=prompt,
@@ -408,9 +533,9 @@ STRICT RULES:
         try:
 
             response = self._generate_with_retry(
-    client=client,
-    prompt=prompt
-)
+                client=client,
+                prompt=prompt
+            )
 
         except APIError as exc:
 
@@ -470,11 +595,12 @@ STRICT RULES:
 
                     if estimate.source_url not in allowed_urls:
                         estimate.source_url = None
+
+            # Validate estimates before returning the response.
             result = self._validate_market_estimates(
                 result=result,
                 research_context=research_context
             )
-
 
             return result
 
