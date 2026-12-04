@@ -12,6 +12,34 @@ import {
   XCircle,
 } from 'lucide-react';
 import MarketResearchResults from './MarketResearchResults';
+import MarketOpportunityResults from './MarketOpportunityResults';
+
+function extractOpportunityPayload(result) {
+  if (!result || typeof result !== 'object') return null;
+  if (result.market_opportunity_analysis) return result.market_opportunity_analysis;
+  if (
+    result.market_opportunity &&
+    typeof result.market_opportunity === 'object' &&
+    !Array.isArray(result.market_opportunity) &&
+    (result.customer_segmentation || result.geographic_scope || result.sources)
+  ) {
+    return result;
+  }
+  if (
+    result.market_opportunity &&
+    typeof result.market_opportunity === 'object' &&
+    !Array.isArray(result.market_opportunity)
+  ) {
+    return {
+      market_opportunity: result.market_opportunity,
+      customer_segmentation: result.customer_segmentation || [],
+      sources: result.sources || [],
+      limitations: result.limitations || [],
+      geographic_scope: result.geographic_scope || 'Global',
+    };
+  }
+  return null;
+}
 
 export default function AnalysisResults({
   result,
@@ -21,6 +49,10 @@ export default function AnalysisResults({
   researchError,
   successMessage,
 }) {
+  const opportunityData = extractOpportunityPayload(result);
+  const opportunityError =
+    result?.opportunity_error || result?.market_opportunity_error || null;
+
   return (
     <div id="results-section" className="space-y-6">
       {/* Success Notification */}
@@ -192,6 +224,12 @@ export default function AnalysisResults({
               )}
             </div>
           </div>
+
+          {/* Market Opportunity & Customer Segmentation */}
+          <MarketOpportunityResults
+            opportunityData={opportunityData}
+            opportunityError={opportunityError}
+          />
 
           {/* Live Tavily Market Research Section */}
           <MarketResearchResults
