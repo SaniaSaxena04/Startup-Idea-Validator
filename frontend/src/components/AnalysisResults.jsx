@@ -14,30 +14,39 @@ import {
 import MarketResearchResults from './MarketResearchResults';
 import MarketOpportunityResults from './MarketOpportunityResults';
 
-function extractOpportunityPayload(result) {
+function resolveOpportunityInput(result) {
   if (!result || typeof result !== 'object') return null;
-  if (result.market_opportunity_analysis) return result.market_opportunity_analysis;
-  if (
+
+  if (result.market_opportunity_analysis) {
+    return result.market_opportunity_analysis;
+  }
+
+  const hasDedicatedOpportunity =
     result.market_opportunity &&
     typeof result.market_opportunity === 'object' &&
     !Array.isArray(result.market_opportunity) &&
-    (result.customer_segmentation || result.geographic_scope || result.sources)
-  ) {
-    return result;
-  }
-  if (
-    result.market_opportunity &&
-    typeof result.market_opportunity === 'object' &&
-    !Array.isArray(result.market_opportunity)
-  ) {
+    Object.keys(result.market_opportunity).length > 0;
+
+  const hasDedicatedSegments =
+    Array.isArray(result.customer_segmentation) &&
+    result.customer_segmentation.length > 0;
+
+  if (hasDedicatedOpportunity || hasDedicatedSegments) {
     return {
-      market_opportunity: result.market_opportunity,
+      market_opportunity: result.market_opportunity || {},
       customer_segmentation: result.customer_segmentation || [],
       sources: result.sources || [],
       limitations: result.limitations || [],
       geographic_scope: result.geographic_scope || 'Global',
+      idea: result.idea,
+      market_research: result.market_research,
     };
   }
+
+  if (result.idea || result.market_research || result.research) {
+    return result;
+  }
+
   return null;
 }
 
@@ -49,7 +58,7 @@ export default function AnalysisResults({
   researchError,
   successMessage,
 }) {
-  const opportunityData = extractOpportunityPayload(result);
+  const opportunityData = resolveOpportunityInput(result);
   const opportunityError =
     result?.opportunity_error || result?.market_opportunity_error || null;
 

@@ -8,13 +8,130 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 
+function buildDerivedOpportunityData(payload) {
+  if (!payload || typeof payload !== 'object') return null;
+
+  const idea = payload.idea && typeof payload.idea === 'object' ? payload.idea : null;
+  const research =
+    payload.market_research?.research && typeof payload.market_research.research === 'object'
+      ? payload.market_research.research
+      : payload.research && typeof payload.research === 'object'
+      ? payload.research
+      : null;
+
+  if (!idea && !research) return null;
+
+  const industry = idea?.industry || 'Target Market';
+  const audienceRaw = idea?.target_audience || 'Primary buyers and operators';
+  const rawSegments = audienceRaw
+    .split(/,| and | & /i)
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  const trendItems = Array.isArray(research?.market_trends)
+    ? research.market_trends.slice(0, 2)
+    : [];
+  const demandItems = Array.isArray(research?.customer_demand)
+    ? research.customer_demand.slice(0, 2)
+    : [];
+  const gapItems = Array.isArray(research?.market_gaps)
+    ? research.market_gaps.slice(0, 2)
+    : [];
+
+  const market_opportunity = {
+    market_overview: idea
+      ? `${idea.startup_name || 'This startup'} operates in ${industry}, addressing ${
+          idea.problem || 'key value-chain inefficiencies'
+        } via ${idea.solution || 'a direct digital workflow'}.`
+      : `Market sizing context derived from live research signals in ${industry}.`,
+    growth_and_trends:
+      trendItems.length > 0
+        ? trendItems.map((t) => t.title).filter(Boolean).join(' • ')
+        : `Growing demand for direct sourcing and efficiency across ${industry}.`,
+    opportunity_and_monetization:
+      gapItems.length > 0
+        ? `${gapItems.map((g) => g.title).filter(Boolean).join(' • ')}${
+            idea?.business_model ? ` | Model: ${idea.business_model}` : ''
+          }`
+        : idea?.business_model || 'Direct transaction / platform value capture.',
+  };
+
+  const customer_segmentation =
+    rawSegments.length > 0
+      ? rawSegments.map((segName, idx) => ({
+          segment: segName,
+          priority: idx === 0 ? 'Primary' : idx === 1 ? 'Core Buyer' : 'Secondary',
+          core_pain_point:
+            demandItems[idx]?.title ||
+            idea?.problem ||
+            'Friction, high intermediary costs, or inconsistent supply/demand.',
+          proposed_solution:
+            idea?.solution || 'Direct platform connection and demand visibility.',
+        }))
+      : [
+          {
+            segment: audienceRaw,
+            priority: 'Primary',
+            core_pain_point:
+              demandItems[0]?.title || idea?.problem || 'Core workflow friction.',
+            proposed_solution: idea?.solution || 'Direct platform workflow.',
+          },
+        ];
+
+  const sources = [...trendItems, ...demandItems, ...gapItems]
+    .filter((item) => item?.url)
+    .slice(0, 5)
+    .map((item) => ({
+      title: item.title || item.url,
+      url: item.url,
+    }));
+
+  const limitations = [
+    'Synthesized on the frontend from extracted idea fields and live research results because dedicated market opportunity / segmentation keys were not present in the API response.',
+  ];
+
+  return {
+    geographic_scope: payload.geographic_scope || 'Global / Regional',
+    market_opportunity,
+    customer_segmentation,
+    sources,
+    limitations,
+  };
+}
+
+function normalizeOpportunityData(opportunityData) {
+  if (!opportunityData || typeof opportunityData !== 'object') return null;
+
+  if (opportunityData.market_opportunity_analysis) {
+    return opportunityData.market_opportunity_analysis;
+  }
+
+  const hasStructuredOpp =
+    opportunityData.market_opportunity &&
+    typeof opportunityData.market_opportunity === 'object' &&
+    !Array.isArray(opportunityData.market_opportunity) &&
+    Object.keys(opportunityData.market_opportunity).length > 0;
+
+  const hasStructuredSegments =
+    Array.isArray(opportunityData.customer_segmentation) &&
+    opportunityData.customer_segmentation.length > 0;
+
+  if (hasStructuredOpp || hasStructuredSegments) {
+    return opportunityData;
+  }
+
+  return buildDerivedOpportunityData(opportunityData);
+}
+
 export default function MarketOpportunityResults({
   opportunityData,
   opportunityError,
 }) {
-  if (!opportunityData && !opportunityError) return null;
+  const normalizedData = normalizeOpportunityData(opportunityData);
 
-  if (!opportunityData && opportunityError) {
+  if (!normalizedData && !opportunityError) return null;
+
+  if (!normalizedData && opportunityError) {
     return (
       <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-6 shadow-sm">
         <div className="flex items-start gap-3">
@@ -30,17 +147,17 @@ export default function MarketOpportunityResults({
     );
   }
 
-  const opp = opportunityData?.market_opportunity || {};
-  const segments = Array.isArray(opportunityData?.customer_segmentation)
-    ? opportunityData.customer_segmentation
+  const opp = normalizedData?.market_opportunity || {};
+  const segments = Array.isArray(normalizedData?.customer_segmentation)
+    ? normalizedData.customer_segmentation
     : [];
-  const sources = Array.isArray(opportunityData?.sources)
-    ? opportunityData.sources
+  const sources = Array.isArray(normalizedData?.sources)
+    ? normalizedData.sources
     : [];
-  const limitations = Array.isArray(opportunityData?.limitations)
-    ? opportunityData.limitations
+  const limitations = Array.isArray(normalizedData?.limitations)
+    ? normalizedData.limitations
     : [];
-  const scope = opportunityData?.geographic_scope || 'Global';
+  const scope = normalizedData?.geographic_scope || 'Global';
 
   const oppEntries = Object.entries(opp).filter(
     ([, val]) => val !== null && val !== undefined && String(val).trim() !== ''
@@ -55,10 +172,10 @@ export default function MarketOpportunityResults({
           </div>
           <div>
             <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-600">
-              Market Opportunity & Segmentation
+              Market Opportunity &amp; Segmentation
             </span>
             <h4 className="text-lg font-bold text-slate-900">
-              Market Sizing Context & Buyer Segments
+              Market Sizing Context &amp; Buyer Segments
             </h4>
           </div>
         </div>
@@ -180,7 +297,7 @@ export default function MarketOpportunityResults({
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600">
           <div className="flex items-center gap-1.5 font-semibold text-slate-800">
             <ShieldAlert className="h-4 w-4 text-amber-600" />
-            <span>Scope & Verification Caveats</span>
+            <span>Scope &amp; Verification Caveats</span>
           </div>
           <ul className="mt-1.5 list-disc space-y-1 pl-5">
             {limitations.map((lim, i) => (
