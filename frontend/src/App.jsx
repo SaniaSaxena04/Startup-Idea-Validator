@@ -6,6 +6,7 @@ import IdeaForm from './components/IdeaForm';
 import AnalysisResults from './components/AnalysisResults';
 import MarketOpportunityResults from './components/MarketOpportunityResults';
 import CompetitorResults from './components/CompetitorResults';
+import MVPRecommendationsResults from './components/MVPRecommendationsResults';
 import { extractStartupIdea } from './services/api';
 
 export default function App() {
@@ -40,13 +41,15 @@ export default function App() {
         market_opportunity_error: data?.market_opportunity_error || null,
         competitor_analysis: data?.competitor_analysis || null,
         competitor_error: data?.competitor_error || null,
+        mvp_recommendations: data?.mvp_recommendations || null,
+        mvp_error: data?.mvp_error || null,
       };
 
       setAnalysisResult(normalizedRecord);
       setResearchError(data?.research_error || null);
       setIsLoading(false);
       setSuccessMessage(
-        `Successfully analyzed "${ideaData.startup_name}" across extraction, market opportunity, competitors, and research.`
+        `Successfully analyzed "${ideaData.startup_name}" across extraction, market opportunity, competitors, MVP features, and research.`
       );
       setActiveTab('my-ideas');
 
@@ -92,7 +95,7 @@ export default function App() {
               </h2>
               <p className="mt-3 text-base text-slate-600">
                 Enter your idea on the left and review structured extraction, market opportunity,
-                competitor insights, and live research on the right.
+                competitor insights, MVP recommendations, and live research on the right.
               </p>
             </div>
 
@@ -119,6 +122,12 @@ export default function App() {
                 <CompetitorResults
                   competitorData={analysisResult?.competitor_analysis}
                   competitorError={analysisResult?.competitor_error}
+                />
+
+                <MVPRecommendationsResults
+                  mvpData={analysisResult?.mvp_recommendations}
+                  mvpError={analysisResult?.mvp_error}
+                  isLoading={isLoading}
                 />
               </div>
             </div>
@@ -160,7 +169,7 @@ export default function App() {
         <p className="font-semibold text-slate-700">
           Team Draco - AI-Powered Startup Validation System
         </p>
-        <p className="mt-1">Milestone 2 - Multi-Agent Extraction, Opportunity, Competitors & Research</p>
+        <p className="mt-1">Milestone 3 - Multi-Agent Extraction, Opportunity, Competitors, MVP & Research</p>
       </footer>
     </div>
   );
