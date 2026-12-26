@@ -1,30 +1,72 @@
-﻿from fastapi import APIRouter, HTTPException
+﻿from io import BytesIO
+import re
+from typing import Any, Dict
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 
 from app.agents.advisor_agent import run_conversational_advisor
 from app.agents.competitor_agent import analyze_competitors
 from app.agents.gtm_strategy_agent import gtm_strategy_agent
 from app.agents.market_research_agent import run_market_research
 from app.agents.mvp_feature_agent import recommend_mvp_features
+from app.agents.report_generation_agent import ReportGenerationAgent
 from app.agents.swot_risk_agent import analyze_swot_risks
-from app.schemas.swot_schema import AgentError, SwotRiskAnalysis
-
 from app.schemas.idea_schema import (
     AdvisorChatRequest,
     AdvisorChatResponse,
     CombinedIdeaExtractResponse,
     IdeaExtractRequest,
 )
-
+from app.schemas.report_schema import (
+    ReportGenerationRequest,
+    StartupReportResponse,
+)
+from app.schemas.swot_schema import AgentError, SwotRiskAnalysis
 from app.services.llm_service import (
     LLMServiceError,
     gemini_extractor,
 )
+from app.services.pdf_service import build_report_pdf
 
 
 router = APIRouter(
     prefix="/api/ideas",
     tags=["Idea Extraction"],
 )
+
+report_agent = ReportGenerationAgent()
+
+
+def _normalize_report_payload(payload: ReportGenerationRequest) -> ReportGenerationRequest:
+    """Map actual CombinedIdeaExtractResponse-style fields if callers pass them."""
+    extracted = payload.extracted_idea
+    if extracted is None and isinstance(payload.startup_idea, dict):
+        if "idea" in payload.startup_idea and isinstance(payload.startup_idea["idea"], dict):
+            extracted = payload.startup_idea["idea"]
+
+    swot = payload.swot_analysis
+    if swot is None and isinstance(payload.startup_idea, dict):
+        raw_swot = payload.startup_idea.get("swot_risk_analysis")
+        if hasattr(raw_swot, "model_dump"):
+            swot = raw_swot.model_dump()
+        elif isinstance(raw_swot, dict):
+            swot = raw_swot
+
+    def _dump_if_model(val: Any) -> Any:
+        return val.model_dump() if hasattr(val, "model_dump") else val
+
+    return ReportGenerationRequest(
+        startup_idea=payload.startup_idea,
+        extracted_idea=_dump_if_model(extracted),
+        market_research=_dump_if_model(payload.market_research),
+        market_opportunity=_dump_if_model(payload.market_opportunity),
+        competitor_analysis=_dump_if_model(payload.competitor_analysis),
+        mvp_recommendations=_dump_if_model(payload.mvp_recommendations),
+        gtm_strategy=_dump_if_model(payload.gtm_strategy),
+        swot_analysis=_dump_if_model(swot),
+        advisor_notes=payload.advisor_notes,
+    )
 
 
 @router.post(
@@ -49,7 +91,6 @@ def extract_startup_idea(payload: IdeaExtractRequest):
             detail=exc.message,
         ) from exc
 
-
     # Determine geographic scope.
 
     if payload.geographic_scope:
@@ -58,7 +99,6 @@ def extract_startup_idea(payload: IdeaExtractRequest):
     scope = (
         extracted_idea.geographic_scope or "Global"
     )
-
 
     # =============================================
     # STEP 2: Market Research + Market Opportunity
@@ -107,7 +147,6 @@ def extract_startup_idea(payload: IdeaExtractRequest):
 
         research_error = "Market research could not be completed. Check server configuration, API keys, and logs."
 
-
     # =============================================
     # STEP 3: Monika's Competitor Discovery Agent
     # =============================================
@@ -125,7 +164,7 @@ def extract_startup_idea(payload: IdeaExtractRequest):
         if competitor_analysis.get("status") in (
             "error",
             "partial",
-            "no_results"
+            "no_results",
         ):
 
             competitor_error = (
@@ -140,7 +179,6 @@ def extract_startup_idea(payload: IdeaExtractRequest):
     except Exception:
 
         competitor_error = "Competitor analysis could not be completed. Check server configuration, API keys, and logs."
-
 
     # =============================================
     # STEP 4: MVP Feature Recommendation Agent
@@ -171,7 +209,6 @@ def extract_startup_idea(payload: IdeaExtractRequest):
     except Exception:
 
         mvp_error = "MVP feature recommendations could not be completed. Check server configuration, API keys, and logs."
-
 
     # =============================================
     # STEP 5: Karen's GTM Strategy Agent
@@ -208,7 +245,6 @@ def extract_startup_idea(payload: IdeaExtractRequest):
 
         gtm_error = "GTM strategy generation could not be completed. Check server configuration, API keys, and logs."
 
-
     # =============================================
     # STEP 6: Monika's SWOT & Risk Analysis Agent
     # =============================================
@@ -223,34 +259,22 @@ def extract_startup_idea(payload: IdeaExtractRequest):
             errors=[AgentError(stage="swot_analysis", message="SWOT analysis could not be completed.")],
         )
 
-
     # =============================================
     # STEP 7: Return combined response
     # =============================================
 
     return CombinedIdeaExtractResponse(
         swot_risk_analysis=swot_risk_analysis,
-
         idea=extracted_idea,
-
         market_research=market_research,
-
         research_error=research_error,
-
         market_opportunity=market_opportunity,
-
         market_opportunity_error=market_opportunity_error,
-
         competitor_analysis=competitor_analysis,
-
         competitor_error=competitor_error,
-
         mvp_recommendations=mvp_recommendations,
-
         mvp_error=mvp_error,
-
         gtm_strategy=gtm_strategy,
-
         gtm_error=gtm_error,
     )
 
@@ -267,3 +291,49 @@ def advise_on_startup_idea(payload: AdvisorChatRequest):
         history=[turn.model_dump() for turn in payload.history],
     )
     return AdvisorChatResponse(**result)
+
+
+@router.post(
+    "/report/generate",
+    response_model=StartupReportResponse,
+    summary="Consolidate all agent outputs into a structured startup validation report",
+)
+def generate_startup_report(payload: ReportGenerationRequest):
+    try:
+        normalized = _normalize_report_payload(payload)
+        return report_agent.generate(normalized)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to generate startup report: {str(exc)}",
+        ) from exc
+
+
+@router.post(
+    "/report/download",
+    summary="Generate and download the startup validation report as a PDF",
+)
+def download_startup_report_pdf(payload: ReportGenerationRequest):
+    try:
+        normalized = _normalize_report_payload(payload)
+        report = report_agent.generate(normalized)
+        pdf_bytes = build_report_pdf(report)
+        safe_name = re.sub(r"[^a-zA-Z0-9_-]+", "_", report.startup_name).strip("_") or "startup_report"
+        filename = f"{safe_name}_validation_report.pdf"
+        return StreamingResponse(
+            BytesIO(pdf_bytes),
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "Cache-Control": "private, no-store",
+            },
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to generate downloadable PDF: {str(exc)}",
+        ) from exc

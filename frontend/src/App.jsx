@@ -1,13 +1,14 @@
-import React,{useEffect,useRef,useState} from 'react';
-import {LayoutDashboard,SquarePen,History,FileText,Globe2,ChartNoAxesCombined,ScanSearch,Grid2X2,ShieldCheck,Layers3,Route,AlertTriangle,MessagesSquare,ArrowUpRight,ArrowRight,Sun,Moon,Menu,PanelLeftClose,PanelLeftOpen,ChevronRight,Compass,FolderOpen,CheckCircle2} from 'lucide-react';
+﻿import React,{useEffect,useRef,useState} from 'react';
+import {LayoutDashboard,SquarePen,History,FileDown,FileText,Globe2,ChartNoAxesCombined,ScanSearch,Grid2X2,ShieldCheck,Layers3,Route,AlertTriangle,MessagesSquare,ArrowUpRight,ArrowRight,Sun,Moon,Menu,PanelLeftClose,PanelLeftOpen,ChevronRight,Compass,FolderOpen,CheckCircle2} from 'lucide-react';
 import IdeaForm from './components/IdeaForm';
 import AdvisorChat from './components/AdvisorChat';
 import Report from './components/Report';
+import ReportGenerator from './components/ReportGenerator';
 import Atlas from './components/Atlas';
 import {extractStartupIdea} from './services/api';
 
 const workspace=[
-  ['dashboard','Dashboard',LayoutDashboard],['validate','Validate idea',SquarePen],['history','Session history',History]
+  ['dashboard','Dashboard',LayoutDashboard],['validate','Validate idea',SquarePen],['history','Session history',History],['report','Report & PDF',FileDown]
 ];
 const agents=[
   ['idea','Venture profile',FileText,'The problem, solution, and customers behind your idea.'],
@@ -28,6 +29,23 @@ const groups=[
   ['Strategic assessment','Venture profile, SWOT & risk',[0,4,5],Compass,'amber'],
   ['Launch planning','Product, distribution & advisory',[6,7,8,9],Route,'green']
 ];
+function buildReportPayload(record){
+  if(!record)return null;
+  const swotObj=record.swot_risk_analysis;
+  const swotPayload=swotObj && typeof swotObj==='object'
+    ? {...(swotObj.swot || {}),risks:swotObj.risks || [],errors:swotObj.errors || [],limitations:swotObj.limitations || []}
+    : null;
+  return {
+    startup_idea:record.idea || {},
+    extracted_idea:record.idea || null,
+    market_research:record.market_research || null,
+    market_opportunity:record.market_opportunity || null,
+    competitor_analysis:record.competitor_analysis || null,
+    mvp_recommendations:record.mvp_recommendations || null,
+    gtm_strategy:record.gtm_strategy || null,
+    swot_analysis:swotPayload,
+  };
+}
 function reportData(id,record){
   if(id==='swot' || id==='risks'){
     const output=record?.swot_risk_analysis;
@@ -112,18 +130,20 @@ export default function App(){
   }
   const nav=(items)=>items.map(([id,text,Icon])=><a href={'#'+id} key={id} title={text} onClick={()=>setMobile(false)} aria-current={page===id?'page':undefined}><Icon size={18}/><span>{text}</span></a>);
   const history=records.length?<div className="history">{records.map((item,i)=><button key={i} onClick={()=>{setRecord(item);go('dashboard')}}><FileText/><span><strong>{item.idea.startup_name}</strong><small>{item.idea.industry}</small></span><time>{item.created.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</time><ChevronRight size={16}/></button>)}</div>:<div className="empty"><FolderOpen/><div><strong>No validations yet</strong><p>Your completed analyses will appear here for this session.</p></div></div>;
+  const reportPayload=buildReportPayload(record);
   return <div className={'shell '+(compact?'compact ':'')+(mobile?'mobile-open':'')} onKeyDown={e=>{if(e.key==='Escape')setMobile(false)}}>
     <a className="skip" href="#content" onClick={e=>{e.preventDefault();heading.current?.focus()}}>Skip to content</a>
     <aside><div className="brand"><img src={import.meta.env.BASE_URL+'draco.svg'} alt=""/><b>Draco AI</b><button className="collapse" title="Hide sidebar" aria-label="Hide sidebar" onClick={()=>setCompact(true)}><PanelLeftClose size={18}/></button></div><nav aria-label="Main navigation"><small>Workspace</small>{nav(workspace)}<small>Analysis suite</small>{nav(agents)}</nav></aside>
     <div className="body"><header className="top">{compact && <><b className="compact-brand"><img src={import.meta.env.BASE_URL+'draco.svg'} alt=""/>Draco AI</b><button className="sidebar-reopen" title="Show sidebar" aria-label="Show sidebar" onClick={()=>setCompact(false)}><PanelLeftOpen size={18}/></button></>}<button className="mobile-menu" aria-label="Toggle navigation" aria-expanded={mobile} onClick={()=>setMobile(!mobile)}><Menu size={20}/></button><b className="mobile-brand"><img src={import.meta.env.BASE_URL+'draco.svg'} alt=""/>Draco AI</b><span className="desktop-crumb">Workspace</span><ChevronRight size={14}/><strong>{title}</strong><button className="theme" title={'Switch to '+(theme==='dark'?'light':'dark')+' theme'} aria-label={'Switch to '+(theme==='dark'?'light':'dark')+' theme'} onClick={toggleTheme}>{theme==='dark'?<Sun/>:<Moon/>}</button></header>
     <main id="content"><div className="page-head"><div><small className="eyebrow">{page==='dashboard'?'Intelligence workspace':agents.some(a=>a[0]===page)?'Analysis suite':'Workspace'}</small><h1 tabIndex="-1" ref={heading}>{page==='dashboard'?'Workspace overview':title}</h1></div>{page==='dashboard' && <span className="session"><i/>Current session</span>}</div>
     {pending && <div role="status" className="processing"><strong>Analyzing your venture</strong><p>Research and synthesis are in progress. You can explore the workspace while you wait.</p><div/></div>}
-    {page==='dashboard' && <><section className="hero"><div><small>{record?'CURRENT VENTURE':'AI-POWERED STARTUP IDEA VALIDATOR'}</small><h2>{record?record.idea.startup_name:'Venture intelligence'}</h2><p>{record?record.idea.solution:'Transforming ideas into informed startup decisions.'}</p><button className="hero-btn" onClick={()=>go(record?'idea':'validate')}>{record?'Open venture profile':'Validate your idea'}<ArrowRight size={17}/></button></div><Atlas/></section>
+    {page==='dashboard' && <><section className="hero"><div><small>{record?'CURRENT VENTURE':'AI-POWERED STARTUP IDEA VALIDATOR'}</small><h2>{record?record.idea.startup_name:'Venture intelligence'}</h2><p>{record?record.idea.solution:'Transforming ideas into informed startup decisions.'}</p><div style={{display:'flex',gap:'0.75rem',flexWrap:'wrap'}}><button className="hero-btn" onClick={()=>go(record?'idea':'validate')}>{record?'Open venture profile':'Validate your idea'}<ArrowRight size={17}/></button>{record && <button className="hero-btn" onClick={()=>go('report')}>Generate report &amp; PDF<FileDown size={17}/></button>}</div></div><Atlas/></section>
     {record && <div className="kpis">{[['Industry',record.idea.industry],['Target audience',record.idea.target_audience],['Identified risks',record.swot_risk_analysis?.risks?.length]].filter(([,v])=>v!=null).map(([k,v])=><div key={k}><small>{k}</small><strong>{v}</strong></div>)}</div>}
     <div className="section-head"><h2>Analysis suite</h2></div><div className="suite">{groups.map(([name,sub,ids,Icon,color])=><section key={name}><div className={'icon '+color}><Icon/></div><h3>{name}</h3><p>{sub}</p>{ids.map(i=><a key={i} href={'#'+agents[i][0]}>{agents[i][1]}<ArrowUpRight size={15}/></a>)}</section>)}</div>
     <div className="section-head"><h2>Recent validations</h2><a href="#history">View history <ArrowRight size={14}/></a></div>{history}</>}
     <div hidden={page!=='validate'}><p className="intro">Describe your idea to generate a research-backed venture analysis.</p>{error && <p className="error" role="alert">{error}</p>}<IdeaForm isLoading={pending} onSubmitIdea={submit}/></div>
     {page==='history' && history}
+    {page==='report' && <>{!record?<div className="panel blank"><FileDown/><h2>No venture selected</h2><p>Validate an idea first to consolidate its findings and export a PDF report.</p><button className="primary" onClick={()=>go('validate')}>Validate your idea <ArrowRight size={16}/></button></div>:<ReportGenerator reportPayload={reportPayload}/>}</>}
     {description && <><p className="intro">{description}</p>{!record?<div className="panel blank"><Compass/><h2>Start with a venture brief</h2><p>Validate an idea to open its {title.toLowerCase()}.</p><button className="primary" onClick={()=>go('validate')}>Validate your idea <ArrowRight size={16}/></button></div>:page==='errors'?<ErrorsPage record={record}/>:page!=='advisor' && <Report key={page} kind={page} data={reportData(page,record)} error={reportError(page,errorKey,record)}/>}</>}
     {record && <div hidden={page!=='advisor'}><AdvisorChat key={record.created.getTime()+'-'+(record.idea?.startup_name||'')} analysisResult={{...record,...record.idea,idea:undefined,created:undefined}}/></div>}
     </main><footer>Developed by Team Draco</footer></div></div>
