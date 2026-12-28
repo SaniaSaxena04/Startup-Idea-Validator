@@ -1,4 +1,5 @@
 ﻿from io import BytesIO
+import logging
 import re
 from typing import Any, Dict
 
@@ -30,6 +31,8 @@ from app.services.llm_service import (
 from app.services.pdf_service import build_report_pdf
 
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(
     prefix="/api/ideas",
     tags=["Idea Extraction"],
@@ -38,33 +41,93 @@ router = APIRouter(
 report_agent = ReportGenerationAgent()
 
 
+def _dump_if_model(val: Any) -> Any:
+    return val.model_dump() if hasattr(val, "model_dump") else val
+
+
+def _unwrap_agent_block(val: Any, wrapper_keys: tuple[str, ...]) -> Any:
+    val = _dump_if_model(val)
+    if isinstance(val, dict):
+        for key in wrapper_keys:
+            inner = val.get(key)
+            if isinstance(inner, (dict, list)) and set(val.keys()).issubset(
+                {key, "status", "errors", "limitations"}
+            ):
+                return _dump_if_model(inner)
+    return val
+
+
 def _normalize_report_payload(payload: ReportGenerationRequest) -> ReportGenerationRequest:
     """Map actual CombinedIdeaExtractResponse-style fields if callers pass them."""
-    extracted = payload.extracted_idea
-    if extracted is None and isinstance(payload.startup_idea, dict):
-        if "idea" in payload.startup_idea and isinstance(payload.startup_idea["idea"], dict):
-            extracted = payload.startup_idea["idea"]
+    startup_idea = _dump_if_model(payload.startup_idea)
+    startup_dict = startup_idea if isinstance(startup_idea, dict) else {}
+
+    extracted = _dump_if_model(payload.extracted_idea)
+    if extracted is None and startup_dict:
+        if isinstance(startup_dict.get("idea"), dict):
+            extracted = _dump_if_model(startup_dict["idea"])
+        elif any(k in startup_dict for k in ("startup_name", "name", "title", "problem", "solution")):
+            extracted = startup_dict
+
+    market_research = payload.market_research
+    if market_research is None and "market_research" in startup_dict:
+        market_research = startup_dict.get("market_research")
+    market_research = _unwrap_agent_block(market_research, ("market_research", "data", "result"))
+
+    market_opportunity = payload.market_opportunity
+    if market_opportunity is None and "market_opportunity" in startup_dict:
+        market_opportunity = startup_dict.get("market_opportunity")
+    market_opportunity = _unwrap_agent_block(
+        market_opportunity, ("market_opportunity", "data", "result")
+    )
+
+    competitor_analysis = payload.competitor_analysis
+    if competitor_analysis is None and "competitor_analysis" in startup_dict:
+        competitor_analysis = startup_dict.get("competitor_analysis")
+    competitor_analysis = _unwrap_agent_block(
+        competitor_analysis, ("competitor_analysis", "data", "result")
+    )
+
+    mvp_recommendations = payload.mvp_recommendations
+    if mvp_recommendations is None and "mvp_recommendations" in startup_dict:
+        mvp_recommendations = startup_dict.get("mvp_recommendations")
+    mvp_recommendations = _unwrap_agent_block(
+        mvp_recommendations, ("mvp_recommendations", "data", "result", "output")
+    )
+
+    gtm_strategy = payload.gtm_strategy
+    if gtm_strategy is None and "gtm_strategy" in startup_dict:
+        gtm_strategy = startup_dict.get("gtm_strategy")
+    gtm_strategy = _unwrap_agent_block(
+        gtm_strategy, ("gtm_strategy", "data", "result", "output")
+    )
 
     swot = payload.swot_analysis
-    if swot is None and isinstance(payload.startup_idea, dict):
-        raw_swot = payload.startup_idea.get("swot_risk_analysis")
-        if hasattr(raw_swot, "model_dump"):
-            swot = raw_swot.model_dump()
-        elif isinstance(raw_swot, dict):
-            swot = raw_swot
+    if swot is None and startup_dict:
+        raw_swot = startup_dict.get("swot_risk_analysis") or startup_dict.get("swot_analysis")
+        swot = _dump_if_model(raw_swot)
+    swot = _unwrap_agent_block(swot, ("swot_risk_analysis", "swot_analysis", "data", "result"))
 
-    def _dump_if_model(val: Any) -> Any:
-        return val.model_dump() if hasattr(val, "model_dump") else val
+    logger.debug(
+        "Normalized report payload keys: idea=%s mr=%s mo=%s comp=%s mvp=%s gtm=%s swot=%s",
+        list(extracted.keys()) if isinstance(extracted, dict) else type(extracted).__name__,
+        list(market_research.keys()) if isinstance(market_research, dict) else type(market_research).__name__,
+        list(market_opportunity.keys()) if isinstance(market_opportunity, dict) else type(market_opportunity).__name__,
+        list(competitor_analysis.keys()) if isinstance(competitor_analysis, dict) else type(competitor_analysis).__name__,
+        list(mvp_recommendations.keys()) if isinstance(mvp_recommendations, dict) else type(mvp_recommendations).__name__,
+        list(gtm_strategy.keys()) if isinstance(gtm_strategy, dict) else type(gtm_strategy).__name__,
+        list(swot.keys()) if isinstance(swot, dict) else type(swot).__name__,
+    )
 
     return ReportGenerationRequest(
-        startup_idea=payload.startup_idea,
-        extracted_idea=_dump_if_model(extracted),
-        market_research=_dump_if_model(payload.market_research),
-        market_opportunity=_dump_if_model(payload.market_opportunity),
-        competitor_analysis=_dump_if_model(payload.competitor_analysis),
-        mvp_recommendations=_dump_if_model(payload.mvp_recommendations),
-        gtm_strategy=_dump_if_model(payload.gtm_strategy),
-        swot_analysis=_dump_if_model(swot),
+        startup_idea=startup_idea,
+        extracted_idea=extracted,
+        market_research=market_research,
+        market_opportunity=market_opportunity,
+        competitor_analysis=competitor_analysis,
+        mvp_recommendations=mvp_recommendations,
+        gtm_strategy=gtm_strategy,
+        swot_analysis=swot,
         advisor_notes=payload.advisor_notes,
     )
 

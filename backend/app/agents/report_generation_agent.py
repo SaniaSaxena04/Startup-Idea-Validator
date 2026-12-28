@@ -1,8 +1,8 @@
-import os
 import json
 import logging
+import os
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.schemas.report_schema import (
     ReportGenerationRequest,
@@ -13,41 +13,271 @@ from app.schemas.report_schema import (
 logger = logging.getLogger(__name__)
 
 
-def _has_data(obj: Any) -> bool:
-    if obj is None:
+def _is_meaningful(value: Any) -> bool:
+    if value is None:
         return False
-    if isinstance(obj, (dict, list, str)):
-        return len(obj) > 0
+    if isinstance(value, str):
+        cleaned = value.strip()
+        return bool(cleaned) and cleaned.lower() not in {
+            "n/a",
+            "na",
+            "none",
+            "null",
+            "unknown",
+            "not specified",
+        }
+    if isinstance(value, (list, tuple, set)):
+        return any(_is_meaningful(item) for item in value)
+    if isinstance(value, dict):
+        return any(_is_meaningful(v) for v in value.values())
     return True
 
 
+def _has_data(obj: Any) -> bool:
+    return _is_meaningful(obj)
+
+
+def _first_present(mapping: Any, keys: List[str]) -> Any:
+    if not isinstance(mapping, dict):
+        return None
+    for key in keys:
+        if key in mapping and _is_meaningful(mapping[key]):
+            return mapping[key]
+    return None
+
+
+def _dig(mapping: Any, paths: List[List[str]]) -> Any:
+    for path in paths:
+        cur = mapping
+        matched = True
+        for key in path:
+            if isinstance(cur, dict) and key in cur:
+                cur = cur[key]
+            else:
+                matched = False
+                break
+        if matched and _is_meaningful(cur):
+            return cur
+    return None
+
+
+def _format_item_text(item: Any) -> str:
+    if item is None:
+        return ""
+    if isinstance(item, str):
+        return item.strip()
+    if isinstance(item, (int, float, bool)):
+        return str(item)
+    if isinstance(item, list):
+        parts = [_format_item_text(entry) for entry in item]
+        return "; ".join(p for p in parts if p)
+    if isinstance(item, dict):
+        title = _first_present(
+            item,
+            [
+                "name",
+                "title",
+                "feature",
+                "feature_name",
+                "risk",
+                "channel",
+                "phase",
+                "segment",
+                "category",
+            ],
+        )
+        detail = _first_present(
+            item,
+            [
+                "description",
+                "summary",
+                "details",
+                "rationale",
+                "overview",
+                "mitigation",
+                "impact",
+                "notes",
+            ],
+        )
+        meta = _first_present(
+            item,
+            ["priority", "severity", "likelihood", "effort", "timeline", "pricing"],
+        )
+        segments: List[str] = []
+        if title:
+            segments.append(str(title).strip())
+        if meta:
+            segments.append(f"[{str(meta).strip()}]")
+        if detail:
+            segments.append(str(detail).strip())
+        if segments:
+            if title and detail and len(segments) == 2:
+                return f"{segments[0]} — {segments[1]}"
+            return " ".join(segments)
+
+        pairs = [
+            f"{k.replace('_', ' ').title()}: {_format_item_text(v)}"
+            for k, v in item.items()
+            if _is_meaningful(v)
+        ]
+        return "; ".join(pairs)
+    return str(item).strip()
+
+
 def _as_text(value: Any, fallback: str = "Not available from upstream agent.") -> str:
-    if value is None:
+    if not _is_meaningful(value):
         return fallback
     if isinstance(value, str):
-        return value.strip() or fallback
+        return value.strip()
+    if isinstance(value, (int, float, bool)):
+        return str(value)
     if isinstance(value, list):
-        items = [str(item).strip() for item in value if str(item).strip()]
+        items = [_format_item_text(entry) for entry in value]
+        items = [i for i in items if i]
         return "; ".join(items) if items else fallback
     if isinstance(value, dict):
-        return json.dumps(value, indent=2, ensure_ascii=False)
-    return str(value)
+        preferred = _first_present(
+            value,
+            [
+                "summary",
+                "overview",
+                "executive_summary",
+                "opportunity_summary",
+                "market_summary",
+                "gtm_summary",
+                "risk_summary",
+                "description",
+                "analysis",
+                "positioning",
+                "text",
+            ],
+        )
+        if isinstance(preferred, str) and preferred.strip():
+            return preferred.strip()
+
+        lines: List[str] = []
+        for k, v in value.items():
+            if k in {"errors", "limitations", "status", "raw_response", "debug"}:
+                continue
+            formatted = _format_item_text(v)
+            if formatted:
+                lines.append(f"{k.replace('_', ' ').title()}: {formatted}")
+        return "\n".join(lines) if lines else fallback
+    return str(value).strip() or fallback
 
 
-def _as_bullets(value: Any) -> List[str]:
-    if not value:
+def _as_bullets(value: Any, limit: int = 12) -> List[str]:
+    if not _is_meaningful(value):
         return []
     if isinstance(value, list):
-        return [
-            item.get("name") or item.get("title") or item.get("feature") or json.dumps(item)
-            if isinstance(item, dict)
-            else str(item).strip()
-            for item in value
-            if item
-        ]
+        bullets: List[str] = []
+        for item in value[:limit]:
+            formatted = _format_item_text(item)
+            if formatted:
+                bullets.append(formatted)
+        return bullets
+    if isinstance(value, dict):
+        bullets = []
+        for k, v in value.items():
+            if k in {"errors", "limitations", "status"}:
+                continue
+            formatted = _format_item_text(v)
+            if formatted:
+                bullets.append(f"{k.replace('_', ' ').title()}: {formatted}")
+            if len(bullets) >= limit:
+                break
+        return bullets
     if isinstance(value, str):
-        return [line.strip("- •").strip() for line in value.splitlines() if line.strip()]
+        lines = [line.strip("- •*").strip() for line in value.splitlines() if line.strip()]
+        return lines[:limit]
     return []
+
+
+def _extract_tam_sam_som_rows(mo: Dict[str, Any], mr: Dict[str, Any]) -> List[List[str]]:
+    sources = [mo, mr]
+    specs: List[Tuple[str, List[List[str]]]] = [
+        (
+            "TAM (Total Addressable Market)",
+            [
+                ["tam"],
+                ["market_sizing", "tam"],
+                ["sizing", "tam"],
+                ["market_size", "tam"],
+                ["estimates", "tam"],
+            ],
+        ),
+        (
+            "SAM (Serviceable Addressable Market)",
+            [
+                ["sam"],
+                ["market_sizing", "sam"],
+                ["sizing", "sam"],
+                ["market_size", "sam"],
+                ["estimates", "sam"],
+            ],
+        ),
+        (
+            "SOM (Serviceable Obtainable Market)",
+            [
+                ["som"],
+                ["market_sizing", "som"],
+                ["sizing", "som"],
+                ["market_size", "som"],
+                ["estimates", "som"],
+            ],
+        ),
+    ]
+    rows: List[List[str]] = []
+    for label, paths in specs:
+        val = None
+        for src in sources:
+            val = _dig(src, paths)
+            if val is not None:
+                break
+        if val is not None:
+            rows.append([label, _format_item_text(val)[:300]])
+    return rows
+
+
+def _normalize_swot(swot_raw: Any) -> Dict[str, Any]:
+    if not isinstance(swot_raw, dict):
+        return {}
+    merged: Dict[str, Any] = dict(swot_raw)
+    nested = swot_raw.get("swot")
+    if isinstance(nested, dict):
+        for k, v in nested.items():
+            if k not in merged or not _is_meaningful(merged[k]):
+                merged[k] = v
+    return merged
+
+
+def _unwrap_mvp_payload(mvp_raw: Any) -> Dict[str, Any]:
+    if isinstance(mvp_raw, list):
+        return {"core_features": mvp_raw}
+    if not isinstance(mvp_raw, dict):
+        return {}
+    mvp = dict(mvp_raw)
+    feature_keys = [
+        "must_have_features",
+        "should_have_features",
+        "nice_to_have_features",
+        "core_features",
+        "mvp_features",
+        "recommended_features",
+        "prioritized_features",
+        "features",
+        "must_have",
+        "items",
+    ]
+    if _first_present(mvp, feature_keys) is None:
+        for key in ("mvp_recommendations", "mvp", "data", "result", "output", "payload"):
+            inner = mvp.get(key)
+            if isinstance(inner, list):
+                return {"core_features": inner}
+            if isinstance(inner, dict):
+                mvp = dict(inner)
+                break
+    return mvp
 
 
 class ReportGenerationAgent:
@@ -101,83 +331,342 @@ class ReportGenerationAgent:
 
     def generate(self, payload: ReportGenerationRequest) -> StartupReportResponse:
         idea = payload.extracted_idea or payload.startup_idea or {}
+        if (
+            isinstance(idea, dict)
+            and isinstance(idea.get("idea"), dict)
+            and not _first_present(idea, ["problem", "solution", "industry"])
+        ):
+            idea = idea["idea"]
+
         startup_name = (
-            idea.get("startup_name")
-            or idea.get("name")
-            or idea.get("title")
+            _first_present(idea, ["startup_name", "name", "title"])
             or "Startup Idea Validation Report"
         )
+
+        mr = payload.market_research if isinstance(payload.market_research, dict) else {}
+        mo = payload.market_opportunity if isinstance(payload.market_opportunity, dict) else {}
+        comp = payload.competitor_analysis if isinstance(payload.competitor_analysis, dict) else {}
+        mvp = _unwrap_mvp_payload(payload.mvp_recommendations)
+        gtm = payload.gtm_strategy if isinstance(payload.gtm_strategy, dict) else {}
+        swot = _normalize_swot(payload.swot_analysis)
 
         missing_agents: List[str] = []
         limitations: List[str] = []
 
-        if not _has_data(payload.extracted_idea):
+        if not _has_data(idea):
             missing_agents.append("Idea Extraction Agent")
-        if not _has_data(payload.market_research):
+        if not _has_data(mr):
             missing_agents.append("Market Research Agent")
-        if not _has_data(payload.market_opportunity):
+        if not _has_data(mo):
             missing_agents.append("Market Opportunity Agent")
-        if not _has_data(payload.competitor_analysis):
+        if not _has_data(comp):
             missing_agents.append("Competitor Analysis Agent")
-        if not _has_data(payload.mvp_recommendations):
+        if not _has_data(mvp):
             missing_agents.append("MVP Feature Recommendation Agent")
-        if not _has_data(payload.gtm_strategy):
+        if not _has_data(gtm):
             missing_agents.append("Go-To-Market Strategy Agent")
-        if not _has_data(payload.swot_analysis):
+        if not _has_data(swot):
             missing_agents.append("SWOT & Risk Analysis Agent")
 
         if missing_agents:
             limitations.append(
-                f"The following agent outputs were unavailable or incomplete during report generation: "
+                "The following agent outputs were unavailable or incomplete during report generation: "
                 f"{', '.join(missing_agents)}."
             )
 
-        mr = payload.market_research or {}
-        mo = payload.market_opportunity or {}
-        comp = payload.competitor_analysis or {}
-        mvp = payload.mvp_recommendations or {}
-        gtm = payload.gtm_strategy or {}
-        swot = payload.swot_analysis or {}
-
-        # Extract any upstream limitations reported by individual agents
         for label, block in [
             ("Market Research", mr),
+            ("Market Opportunity", mo),
             ("Competitor Analysis", comp),
+            ("MVP Recommendations", mvp),
             ("GTM Strategy", gtm),
             ("SWOT & Risk", swot),
         ]:
             if isinstance(block, dict):
                 for err in block.get("errors") or block.get("limitations") or []:
-                    limitations.append(f"{label}: {err}")
+                    msg = _format_item_text(err)
+                    if msg:
+                        limitations.append(f"{label}: {msg}")
 
-        # Build Competitors Table
+        # Section 2: Overview
+        overview_text = _as_text(
+            _first_present(
+                idea,
+                ["summary", "description", "idea_text", "solution", "proposed_solution"],
+            ),
+            fallback="",
+        )
+        region_value = (
+            _first_present(idea, ["region", "geographic_scope", "location"])
+            or "Not specified"
+        )
+        overview_bullets = [
+            f"Industry: {_first_present(idea, ['industry']) or 'Not specified'}",
+            f"Region: {region_value}",
+            f"Business Model: {_first_present(idea, ['business_model', 'monetization']) or 'Not specified'}",
+        ]
+        target_aud = _first_present(idea, ["target_audience", "target_customers"])
+        if target_aud:
+            overview_bullets.append(f"Target Audience: {_format_item_text(target_aud)}")
+
+        # Section 3: Problem & Solution
+        problem_val = _first_present(idea, ["problem", "problem_statement", "pain_points"])
+        solution_val = _first_present(
+            idea, ["solution", "proposed_solution", "value_proposition"]
+        )
+        problem_solution_content = (
+            f"Problem: {_as_text(problem_val)}\n\n"
+            f"Proposed Solution: {_as_text(solution_val)}"
+        )
+
+        # Section 4: Market Research, TAM/SAM/SOM & Trends
+        market_summary_val = _first_present(
+            mo,
+            [
+                "summary",
+                "opportunity_summary",
+                "market_summary",
+                "executive_summary",
+                "overview",
+                "analysis",
+            ],
+        ) or _first_present(
+            mr,
+            ["summary", "market_summary", "research_summary", "overview", "research"],
+        )
+        sizing_rows = _extract_tam_sam_som_rows(mo, mr)
+        market_trends_val = _first_present(
+            mo, ["market_trends", "trends", "key_trends", "drivers"]
+        ) or _first_present(
+            mr, ["market_trends", "trends", "key_insights", "insights", "findings"]
+        )
+        market_bullets = _as_bullets(market_trends_val)
+        if not market_bullets:
+            market_bullets = _as_bullets(
+                _first_present(mo, ["key_insights", "insights", "opportunities"])
+            )
+
+        # Section 5: Target Customers & Buyer Segments
+        segments_val = (
+            _first_present(
+                mo,
+                ["customer_segments", "target_segments", "segments", "buyer_personas"],
+            )
+            or _first_present(mr, ["customer_segments", "segments"])
+            or _dig(gtm, [["market_positioning", "target_market"], ["target_market"]])
+        )
+        target_market_text = _as_text(
+            _first_present(mo, ["target_market", "target_audience"])
+            or target_aud
+            or segments_val,
+            fallback="Target customer segments not yet generated.",
+        )
+        segment_bullets = _as_bullets(segments_val)
+
+        # Section 6: Competitor Analysis
+        raw_competitors = (
+            _first_present(
+                comp,
+                ["competitors", "key_competitors", "direct_competitors", "alternatives"],
+            )
+            or []
+        )
         competitor_rows: List[List[str]] = []
-        raw_competitors = comp.get("competitors") if isinstance(comp, dict) else []
         if isinstance(raw_competitors, list):
             for c in raw_competitors[:12]:
                 if isinstance(c, dict):
+                    name = _first_present(c, ["name", "competitor", "company"]) or "N/A"
+                    desc = (
+                        _first_present(
+                            c, ["description", "summary", "overview", "value_proposition"]
+                        )
+                        or "N/A"
+                    )
+                    diff = (
+                        _first_present(
+                            c,
+                            [
+                                "strengths",
+                                "differentiator",
+                                "advantage",
+                                "moat",
+                                "weaknesses",
+                                "gaps",
+                            ],
+                        )
+                        or "N/A"
+                    )
                     competitor_rows.append(
                         [
-                            str(c.get("name", "N/A")),
-                            str(c.get("description") or c.get("summary") or "N/A")[:220],
-                            str(c.get("strengths") or c.get("differentiator") or "N/A")[:180],
+                            _format_item_text(name)[:100],
+                            _format_item_text(desc)[:240],
+                            _format_item_text(diff)[:200],
                         ]
                     )
+                elif _is_meaningful(c):
+                    competitor_rows.append([_format_item_text(c)[:140], "N/A", "N/A"])
 
-        # Build SWOT Table
+        comp_summary = _as_text(
+            _first_present(comp, ["summary", "overview", "analysis", "landscape_summary"]),
+            fallback=(
+                "Identified key market competitors:"
+                if competitor_rows
+                else "No competitor analysis available."
+            ),
+        )
+
+        # Section 7: Competitive Differentiation
+        diff_val = (
+            _first_present(
+                comp,
+                [
+                    "differentiation",
+                    "competitive_advantage",
+                    "positioning",
+                    "white_space",
+                    "gaps",
+                ],
+            )
+            or _first_present(mvp, ["competitor_differentiation"])
+            or _first_present(
+                gtm, ["differentiation", "unique_value_proposition", "positioning"]
+            )
+            or _dig(
+                gtm,
+                [
+                    ["market_positioning", "differentiation"],
+                    ["market_positioning", "positioning"],
+                ],
+            )
+        )
+        diff_content = _as_text(
+            diff_val, fallback="Competitive differentiation analysis not available."
+        )
+
+        # Section 8: MVP Feature Recommendations
+        mvp_overview = (
+            mvp.get("mvp_overview") if isinstance(mvp.get("mvp_overview"), dict) else {}
+        )
+        mvp_desc = _first_present(mvp_overview, ["description"]) or _first_present(
+            mvp, ["summary", "overview", "strategy", "rationale"]
+        )
+
+        mvp_bullets: List[str] = []
+        for group_key in (
+            "must_have_features",
+            "should_have_features",
+            "nice_to_have_features",
+        ):
+            mvp_bullets.extend(_as_bullets(mvp.get(group_key), limit=8))
+
+        if not mvp_bullets:
+            mvp_features_val = _first_present(
+                mvp,
+                [
+                    "core_features",
+                    "mvp_features",
+                    "recommended_features",
+                    "prioritized_features",
+                    "features",
+                    "must_have",
+                    "items",
+                ],
+            ) or _dig(
+                mvp,
+                [
+                    ["roadmap", "core_features"],
+                    ["phases", "phase_1"],
+                    ["phases", "phase1"],
+                    ["mvp", "features"],
+                ],
+            )
+            mvp_bullets = _as_bullets(mvp_features_val)
+
+        for rec in _as_bullets(mvp.get("development_recommendations"), limit=5):
+            mvp_bullets.append(f"Build Step: {rec}")
+
+        mvp_content = _as_text(
+            mvp_desc,
+            fallback=(
+                "Prioritized features recommended for the initial MVP release:"
+                if mvp_bullets
+                else "MVP feature recommendations not available."
+            ),
+        )
+
+        # Section 9: Go-To-Market Strategy
+        positioning_val = _dig(
+            gtm, [["market_positioning", "positioning"], ["positioning", "statement"]]
+        ) or _first_present(
+            gtm, ["positioning", "gtm_summary", "summary", "overview", "strategy"]
+        )
+        gtm_bullets: List[str] = []
+        channels_val = _first_present(
+            gtm,
+            [
+                "acquisition_channels",
+                "marketing_channels",
+                "channels",
+                "distribution_channels",
+            ],
+        )
+        if channels_val:
+            gtm_bullets.append(f"Channels: {_format_item_text(channels_val)}")
+
+        pricing_val = _first_present(
+            gtm,
+            ["pricing_strategy", "pricing", "monetization_strategy", "monetization"],
+        )
+        if pricing_val:
+            gtm_bullets.append(f"Pricing Strategy: {_format_item_text(pricing_val)}")
+
+        launch_val = _first_present(
+            gtm, ["launch_plan", "go_live_plan", "phases", "milestones", "roadmap"]
+        )
+        if launch_val:
+            gtm_bullets.append(f"Launch Plan: {_format_item_text(launch_val)}")
+
+        for extra in _as_bullets(
+            _first_present(gtm, ["key_actions", "recommendations", "tactics"]), limit=5
+        ):
+            gtm_bullets.append(extra)
+
+        gtm_content = _as_text(
+            positioning_val,
+            fallback=(
+                "Go-To-Market strategy details:"
+                if gtm_bullets
+                else "Go-To-Market strategy was not available."
+            ),
+        )
+
+        # Section 10: SWOT Analysis
         swot_rows: List[List[str]] = []
         if isinstance(swot, dict):
             for category in ("strengths", "weaknesses", "opportunities", "threats"):
-                vals = _as_bullets(swot.get(category))
-                swot_rows.append(
-                    [category.title(), "; ".join(vals[:6]) if vals else "Not available"]
-                )
+                vals = _as_bullets(swot.get(category), limit=6)
+                if vals:
+                    swot_rows.append([category.title(), "; ".join(vals)])
 
-        # Deterministic fallback summary & conclusion
+        # Section 11: Risk Assessment & Mitigation
+        risks_val = _first_present(
+            swot, ["risks", "key_risks", "risk_register", "identified_risks"]
+        )
+        risk_bullets = _as_bullets(risks_val)
+        risk_content = _as_text(
+            _first_present(swot, ["risk_summary", "mitigation_summary", "overall_risk_level"]),
+            fallback=(
+                "Key risks and suggested mitigations based on SWOT & Risk analysis:"
+                if risk_bullets
+                else "Risk assessment details were not available."
+            ),
+        )
+
+        # Optional Gemini synthesis with deterministic fallback
         default_exec = (
             f"This report consolidates the multi-agent validation findings for {startup_name}. "
-            f"It evaluates market opportunity, competitive landscape, target customer segments, "
-            f"MVP priorities, go-to-market strategy, SWOT factors, and key execution risks."
+            "It evaluates market opportunity, competitive landscape, target customer segments, "
+            "MVP priorities, go-to-market strategy, SWOT factors, and key execution risks."
         )
         default_conclusion = (
             "Proceed with validating core user assumptions using the prioritized MVP scope, "
@@ -185,16 +674,17 @@ class ReportGenerationAgent:
             "research agents before committing full engineering resources."
         )
 
-        # Optional Gemini refinement
         context_for_llm = json.dumps(
             {
                 "startup_name": startup_name,
                 "idea": idea,
-                "market_opportunity": mo,
+                "market_sizing_rows": sizing_rows,
+                "market_summary": market_summary_val,
                 "competitors_count": len(competitor_rows),
-                "mvp_summary": mvp,
-                "gtm_positioning": gtm.get("market_positioning") if isinstance(gtm, dict) else None,
-                "swot_available": _has_data(swot),
+                "mvp_features_count": len(mvp_bullets),
+                "gtm_summary": gtm_content,
+                "swot_available": bool(swot_rows),
+                "risks_count": len(risk_bullets),
                 "missing_agents": missing_agents,
             },
             ensure_ascii=False,
@@ -202,30 +692,6 @@ class ReportGenerationAgent:
         ai_synth = self._synthesize_with_gemini(context_for_llm)
         exec_summary = (ai_synth or {}).get("executive_summary") or default_exec
         conclusion = (ai_synth or {}).get("conclusion") or default_conclusion
-
-        overview_raw = (
-            idea.get("summary")
-            or idea.get("description")
-            or idea.get("idea_text")
-            or idea.get("solution")
-            or ""
-        )
-        overview_text = str(overview_raw).strip() if overview_raw else ""
-
-        region_value = (
-            idea.get("region")
-            or idea.get("geographic_scope")
-            or idea.get("location")
-            or "Not specified"
-        )
-
-        overview_bullets = [
-            f"Industry: {idea.get('industry', 'Not specified')}",
-            f"Region: {region_value}",
-            f"Business Model: {idea.get('business_model', 'Not specified')}",
-        ]
-        if idea.get("target_audience"):
-            overview_bullets.append(f"Target Audience: {idea.get('target_audience')}")
 
         sections: List[ReportSection] = [
             ReportSection(
@@ -244,103 +710,78 @@ class ReportGenerationAgent:
             ReportSection(
                 number=3,
                 title="Problem Statement and Proposed Solution",
-                content=(
-                    f"Problem: {_as_text(idea.get('problem') or idea.get('problem_statement'))}\n\n"
-                    f"Proposed Solution: {_as_text(idea.get('solution') or idea.get('proposed_solution'))}"
-                ),
+                content=problem_solution_content,
                 status="available" if _has_data(idea) else "unavailable",
             ),
             ReportSection(
                 number=4,
                 title="Market Research and Opportunity Analysis",
                 content=_as_text(
-                    mo.get("summary") or mo.get("opportunity_summary") or mr.get("summary"),
-                    "Market research or opportunity data was not available for this run.",
+                    market_summary_val,
+                    fallback="Market research or opportunity data was not available for this run.",
                 ),
-                bullets=_as_bullets(mo.get("key_insights") or mr.get("insights") or []),
-                status="available" if (_has_data(mr) or _has_data(mo)) else "unavailable",
+                bullets=market_bullets,
+                table_headers=["Metric", "Estimate"] if sizing_rows else [],
+                table_rows=sizing_rows,
+                status=(
+                    "available"
+                    if (_has_data(mr) or _has_data(mo) or sizing_rows)
+                    else "unavailable"
+                ),
             ),
             ReportSection(
                 number=5,
                 title="Target Customers and Buyer Segments",
-                content=_as_text(
-                    mo.get("target_market")
-                    or idea.get("target_audience")
-                    or (gtm.get("market_positioning") or {}).get("target_market")
-                    if isinstance(gtm.get("market_positioning"), dict)
-                    else None,
-                    "Target customer segments not yet generated.",
+                content=target_market_text,
+                bullets=segment_bullets,
+                status=(
+                    "available"
+                    if (_has_data(mo) or _has_data(idea) or segment_bullets)
+                    else "unavailable"
                 ),
-                bullets=_as_bullets(mo.get("customer_segments") or mo.get("segments") or []),
-                status="available" if (_has_data(mo) or _has_data(idea)) else "unavailable",
             ),
             ReportSection(
                 number=6,
                 title="Competitor Analysis",
-                content=_as_text(
-                    comp.get("summary") or comp.get("overview"),
-                    "No competitor analysis available." if not competitor_rows else "Identified key market competitors:",
+                content=comp_summary,
+                table_headers=(
+                    ["Competitor", "Overview", "Strengths / Differentiator"]
+                    if competitor_rows
+                    else []
                 ),
-                table_headers=["Competitor", "Overview", "Strengths / Differentiator"]
-                if competitor_rows
-                else [],
                 table_rows=competitor_rows,
-                status="available" if _has_data(comp) else "unavailable",
+                status=(
+                    "available" if (_has_data(comp) or competitor_rows) else "unavailable"
+                ),
             ),
             ReportSection(
                 number=7,
                 title="Competitive Differentiation",
-                content=_as_text(
-                    comp.get("differentiation")
-                    or (gtm.get("market_positioning") or {}).get("differentiation")
-                    if isinstance(gtm.get("market_positioning"), dict)
-                    else None,
-                    "Competitive differentiation analysis not available.",
-                ),
-                status="available"
-                if (comp.get("differentiation") or gtm.get("market_positioning"))
-                else "unavailable",
+                content=diff_content,
+                status="available" if _is_meaningful(diff_val) else "unavailable",
             ),
             ReportSection(
                 number=8,
                 title="MVP Feature Recommendations",
-                content=_as_text(
-                    mvp.get("summary") or mvp.get("overview"),
-                    "MVP feature recommendations not available."
-                    if not _has_data(mvp)
-                    else "Prioritized features recommended for the initial MVP release:",
-                ),
-                bullets=_as_bullets(
-                    mvp.get("core_features")
-                    or mvp.get("features")
-                    or mvp.get("must_have")
-                    or []
-                ),
-                status="available" if _has_data(mvp) else "unavailable",
+                content=mvp_content,
+                bullets=mvp_bullets,
+                status="available" if (_has_data(mvp) or mvp_bullets) else "unavailable",
             ),
             ReportSection(
                 number=9,
                 title="Go-To-Market Strategy",
-                content=_as_text(
-                    (gtm.get("market_positioning") or {}).get("positioning")
-                    if isinstance(gtm.get("market_positioning"), dict)
-                    else gtm.get("summary"),
-                    "Go-To-Market strategy was not available.",
-                ),
-                bullets=_as_bullets(
-                    gtm.get("acquisition_channels")
-                    or gtm.get("channels")
-                    or gtm.get("launch_plan")
-                    or []
-                ),
-                status="available" if _has_data(gtm) else "unavailable",
+                content=gtm_content,
+                bullets=gtm_bullets,
+                status="available" if (_has_data(gtm) or gtm_bullets) else "unavailable",
             ),
             ReportSection(
                 number=10,
                 title="SWOT Analysis",
-                content="Structured evaluation of internal and external strategic factors."
-                if swot_rows
-                else "SWOT analysis data was not available.",
+                content=(
+                    "Structured evaluation of internal and external strategic factors."
+                    if swot_rows
+                    else "SWOT analysis data was not available."
+                ),
                 table_headers=["Category", "Key Factors"] if swot_rows else [],
                 table_rows=swot_rows,
                 status="available" if swot_rows else "unavailable",
@@ -348,14 +789,9 @@ class ReportGenerationAgent:
             ReportSection(
                 number=11,
                 title="Risk Assessment and Mitigation",
-                content=_as_text(
-                    swot.get("risk_summary"),
-                    "Key risks and suggested mitigations based on SWOT & Risk analysis."
-                    if swot.get("risks")
-                    else "Risk assessment details were not available.",
-                ),
-                bullets=_as_bullets(swot.get("risks") or []),
-                status="available" if _has_data(swot.get("risks")) else "unavailable",
+                content=risk_content,
+                bullets=risk_bullets,
+                status="available" if risk_bullets else "unavailable",
             ),
             ReportSection(
                 number=12,
