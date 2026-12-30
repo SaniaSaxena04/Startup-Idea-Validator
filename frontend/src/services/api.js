@@ -91,9 +91,11 @@ export const generateStartupReport = async (reportPayload) => {
   }
 };
 
-export const downloadStartupReportPdf = async (reportPayload) => {
+export const downloadStartupReportPdf = async (reportPayload, mode = 'color') => {
+  const normalizedMode = mode === 'bw' ? 'bw' : 'color';
   try {
     const response = await apiClient.post('/api/ideas/report/download', reportPayload, {
+      params: { mode: normalizedMode },
       responseType: 'blob',
     });
     return response.data;

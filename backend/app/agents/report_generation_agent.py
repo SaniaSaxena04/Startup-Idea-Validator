@@ -294,13 +294,15 @@ class ReportGenerationAgent:
             return None
 
         prompt = (
-            "You are a senior startup analyst. Using ONLY the provided validated agent findings, "
-            "write:\n"
-            "1) A concise Executive Summary (4-6 sentences).\n"
-            "2) Final Recommendations and Conclusion (3-5 actionable sentences).\n"
-            "DO NOT invent statistics, competitors, or findings that are not in the input. "
-            "If some agents are missing, acknowledge them briefly.\n"
-            'Return STRICT JSON with keys "executive_summary" and "conclusion".\n\n'
+            "You are a senior startup analyst writing for founders and investors. "
+            "Using ONLY the validated agent findings below, return STRICT JSON with keys "
+            '"executive_summary" and "conclusion":\n'
+            "1) executive_summary: 4-6 crisp, high-signal sentences covering the core problem/solution, "
+            "market validation, competitive differentiation, and key caveats.\n"
+            "2) conclusion: 3-5 concrete, actionable next steps grounded in the MVP scope, "
+            "go-to-market plan, and risk mitigations.\n"
+            "Rules: DO NOT invent statistics, competitors, or claims absent from FINDINGS. "
+            "Briefly acknowledge any missing or incomplete agents.\n\n"
             f"FINDINGS:\n{context_summary[:12000]}"
         )
 

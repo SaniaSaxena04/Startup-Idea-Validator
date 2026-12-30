@@ -1,9 +1,10 @@
 ﻿from io import BytesIO
+import inspect
 import logging
 import re
-from typing import Any, Dict
+from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from app.agents.advisor_agent import run_conversational_advisor
@@ -130,6 +131,15 @@ def _normalize_report_payload(payload: ReportGenerationRequest) -> ReportGenerat
         swot_analysis=swot,
         advisor_notes=payload.advisor_notes,
     )
+
+
+def _render_pdf(report: StartupReportResponse, mode: Literal["color", "bw"]) -> bytes:
+    params = inspect.signature(build_report_pdf).parameters
+    if "mode" in params:
+        return build_report_pdf(report, mode=mode)
+    if "color_mode" in params:
+        return build_report_pdf(report, color_mode=mode)
+    return build_report_pdf(report)
 
 
 @router.post(
@@ -378,13 +388,17 @@ def generate_startup_report(payload: ReportGenerationRequest):
     "/report/download",
     summary="Generate and download the startup validation report as a PDF",
 )
-def download_startup_report_pdf(payload: ReportGenerationRequest):
+def download_startup_report_pdf(
+    payload: ReportGenerationRequest,
+    mode: Literal["color", "bw"] = Query(default="color"),
+):
     try:
         normalized = _normalize_report_payload(payload)
         report = report_agent.generate(normalized)
-        pdf_bytes = build_report_pdf(report)
+        pdf_bytes = _render_pdf(report, mode=mode)
         safe_name = re.sub(r"[^a-zA-Z0-9_-]+", "_", report.startup_name).strip("_") or "startup_report"
-        filename = f"{safe_name}_validation_report.pdf"
+        suffix = "_bw" if mode == "bw" else ""
+        filename = f"{safe_name}_validation_report{suffix}.pdf"
         return StreamingResponse(
             BytesIO(pdf_bytes),
             media_type="application/pdf",
